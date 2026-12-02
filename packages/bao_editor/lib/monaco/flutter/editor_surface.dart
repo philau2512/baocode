@@ -473,6 +473,7 @@ class _EditorSurfaceState extends State<EditorSurface>
   Size? _layoutSize;
   TextDirection? _layoutDirection;
   TextScaler? _layoutScaler;
+  double? _layoutDevicePixelRatio;
   bool? _layoutWrap;
   Map<int, List<TextSpan>>? _layoutStyledLines;
   HiddenLineRanges? _layoutHidden;
@@ -1302,6 +1303,14 @@ class _EditorSurfaceState extends State<EditorSurface>
   double _maxScrollLeft(ViewportLayout layout) =>
       math.max(0.0, _scrollWidth(layout) - layout.viewportSize.width);
 
+  double? _snapPixelRatio(BuildContext context) {
+    if (defaultTargetPlatform != TargetPlatform.windows) return null;
+    return MediaQuery.maybeDevicePixelRatioOf(context);
+  }
+
+  double _paintScrollTop(double scrollTop) =>
+      snapToDevicePixel(scrollTop, _layoutDevicePixelRatio);
+
   /// Scrolls the view, stopping a wheel's notches gliding it unless it is
   /// theirs ([wheel]), and a trackpad's fling unless it is that ([fling]).
   void _setScroll({
@@ -1320,7 +1329,10 @@ class _EditorSurfaceState extends State<EditorSurface>
     setState(() {
       _scrollTop = nextTop;
       _scrollLeft = nextLeft;
-      layout.setScrollOffset(horizontal: nextLeft, vertical: nextTop);
+      layout.setScrollOffset(
+        horizontal: nextLeft,
+        vertical: _paintScrollTop(nextTop),
+      );
     });
     if (!_followingScroll) {
       widget.scrollPosition?.value = Offset(nextLeft, nextTop);
@@ -2510,11 +2522,12 @@ class _EditorSurfaceState extends State<EditorSurface>
     ];
   }
 
-  EditorGutterGlyphs _ensureGlyphs(TextScaler scaler) {
+  EditorGutterGlyphs _ensureGlyphs(TextScaler scaler, double? devicePixelRatio) {
     final theme = widget.theme;
     final key = (
       widget.style,
       scaler,
+      devicePixelRatio,
       theme.lineNumberForeground,
       theme.activeLineNumberForeground,
       theme.foldPlaceholderForeground,
@@ -2525,6 +2538,7 @@ class _EditorSurfaceState extends State<EditorSurface>
     return _glyphs = EditorGutterGlyphs(
       style: widget.style,
       textScaler: scaler,
+      devicePixelRatio: devicePixelRatio,
       foreground: theme.lineNumberForeground,
       activeForeground: theme.activeLineNumberForeground,
       placeholderForeground: theme.foldPlaceholderForeground,
@@ -2536,6 +2550,7 @@ class _EditorSurfaceState extends State<EditorSurface>
     EditorViewGeometry geometry,
     TextDirection direction,
     TextScaler scaler,
+    double? devicePixelRatio,
   ) {
     final size = Size(geometry.contentWidth, geometry.size.height);
     final hidden = switch ((_folding.hiddenLines, widget.hiddenLines)) {
@@ -2565,6 +2580,7 @@ class _EditorSurfaceState extends State<EditorSurface>
         _layoutSize == size &&
         _layoutDirection == direction &&
         _layoutScaler == scaler &&
+        _layoutDevicePixelRatio == devicePixelRatio &&
         _layoutWrap == wrap &&
         identical(_layoutStyledLines, widget.styledLines) &&
         _layoutHidden == hidden &&
@@ -2581,6 +2597,7 @@ class _EditorSurfaceState extends State<EditorSurface>
       wrap: wrap,
       textDirection: direction,
       textScaler: scaler,
+      devicePixelRatio: devicePixelRatio,
       styledLines: widget.styledLines,
       tabSize: widget.controller.tabSize,
       stopRenderingLineAfter: widget.stopRenderingLineAfter,
@@ -2592,7 +2609,7 @@ class _EditorSurfaceState extends State<EditorSurface>
                 ViewportLineDecorations.of(decorations, snapshot, lineNumber),
       previousLayout: current,
       horizontalScrollOffset: _scrollLeft,
-      verticalScrollOffset: _scrollTop,
+      verticalScrollOffset: snapToDevicePixel(_scrollTop, devicePixelRatio),
     );
     current?.dispose();
     _layout = layout;
@@ -2601,6 +2618,7 @@ class _EditorSurfaceState extends State<EditorSurface>
     _layoutSize = size;
     _layoutDirection = direction;
     _layoutScaler = scaler;
+    _layoutDevicePixelRatio = devicePixelRatio;
     _layoutWrap = wrap;
     _layoutStyledLines = widget.styledLines;
     _layoutHidden = hidden;
@@ -2616,6 +2634,7 @@ class _EditorSurfaceState extends State<EditorSurface>
     ViewportLayout layout,
     EditorViewGeometry geometry, {
     required bool content,
+    required double scrollTop,
     EditorGutterGlyphs? glyphs,
   }) {
     final area = content ? geometry.contentRect : geometry.gutterRect;
@@ -2641,7 +2660,10 @@ class _EditorSurfaceState extends State<EditorSurface>
         }
       }
       if (child == null || index >= layout.zones.length) continue;
-      final top = layout.zoneTop(index) - _scrollTop;
+      final top = snapToDevicePixel(
+        layout.zoneTop(index) - scrollTop,
+        layout.devicePixelRatio,
+      );
       final height = layout.zones[index].height;
       if (height <= 0 || top >= area.height || top + height <= 0) continue;
       children.add(
@@ -2683,6 +2705,7 @@ class _EditorSurfaceState extends State<EditorSurface>
         final size = constraints.biggest;
         final direction = Directionality.of(context);
         final scaler = MediaQuery.textScalerOf(context);
+        final pixelRatio = _snapPixelRatio(context);
         final controller = widget.controller;
         final snapshot = controller.document.snapshot;
         final selections = controller.selections;
@@ -2691,7 +2714,7 @@ class _EditorSurfaceState extends State<EditorSurface>
         _syncDecorations();
         _syncFolding(snapshot);
         _revealSelectionsInFolds(selections);
-        final glyphs = _ensureGlyphs(scaler);
+        final glyphs = _ensureGlyphs(scaler, pixelRatio);
         final lineNumbers =
             controller.lineNumbersStyle ??
             (widget.lineNumbers
@@ -2715,7 +2738,13 @@ class _EditorSurfaceState extends State<EditorSurface>
         );
         _geometry = geometry;
         _zones = _computeZones(glyphs.lineHeight);
-        final layout = _ensureLayout(snapshot, geometry, direction, scaler);
+        final layout = _ensureLayout(
+          snapshot,
+          geometry,
+          direction,
+          scaler,
+          pixelRatio,
+        );
         _laidOut = controller;
         if (widget.codeLens != null) _scheduleViewportReport();
         final maxTop = _maxScrollTop(layout);
@@ -2744,7 +2773,8 @@ class _EditorSurfaceState extends State<EditorSurface>
           _scrollTop = math.min(_scrollTop, maxTop);
           _scrollLeft = math.min(_scrollLeft, maxLeft);
         }
-        layout.setScrollOffset(horizontal: _scrollLeft, vertical: _scrollTop);
+        final paintScrollTop = _paintScrollTop(_scrollTop);
+        layout.setScrollOffset(horizontal: _scrollLeft, vertical: paintScrollTop);
 
         final primary = value.selection;
         final pairs =
@@ -2788,7 +2818,7 @@ class _EditorSurfaceState extends State<EditorSurface>
                   painter: EditorOverlayPainter(
                     layout: layout,
                     contentRect: contentRect,
-                    scrollTop: _scrollTop,
+                    scrollTop: paintScrollTop,
                     scrollLeft: _scrollLeft,
                     theme: theme,
                     selections: selections,
@@ -2812,7 +2842,7 @@ class _EditorSurfaceState extends State<EditorSurface>
                   painter: EditorTextPainter(
                     layout: layout,
                     contentRect: contentRect,
-                    scrollTop: _scrollTop,
+                    scrollTop: paintScrollTop,
                     scrollLeft: _scrollLeft,
                     theme: theme,
                     folding: _folding,
@@ -2825,7 +2855,12 @@ class _EditorSurfaceState extends State<EditorSurface>
               ),
             ),
             if (_zones.isNotEmpty)
-              ..._zoneWidgets(layout, geometry, content: true),
+              ..._zoneWidgets(
+                layout,
+                geometry,
+                content: true,
+                scrollTop: paintScrollTop,
+              ),
             Positioned.fill(
               child: IgnorePointer(
                 child: RepaintBoundary(
@@ -2833,7 +2868,7 @@ class _EditorSurfaceState extends State<EditorSurface>
                     painter: EditorCaretPainter(
                       layout: layout,
                       contentRect: contentRect,
-                      scrollTop: _scrollTop,
+                      scrollTop: paintScrollTop,
                       scrollLeft: _scrollLeft,
                       selections: selections,
                       affinity: primary.affinity,
@@ -2849,41 +2884,45 @@ class _EditorSurfaceState extends State<EditorSurface>
             ),
             Positioned.fill(
               child: IgnorePointer(
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    painter: EditorGutterPainter(
-                      layout: layout,
-                      geometry: geometry,
-                      scrollTop: _scrollTop,
-                      background: widget.backgroundColor,
-                      theme: theme,
-                      glyphs: glyphs,
-                      lineNumbers: lineNumbers,
-                      lineNumberOf: widget.lineNumberOf,
-                      activeLines: activeLines,
-                      cursorLine: primary.isValid
-                          ? snapshot
-                                .positionAtOffset(
-                                  primary.extentOffset.clamp(
-                                    0,
-                                    snapshot.text.length,
-                                  ),
-                                )
-                                .lineNumber
-                          : 0,
-                      folding: _folding,
-                      foldingVersion: _foldingVersion,
-                      showFoldingControls: _hover == _Part.gutter,
-                      foldingEnabled: widget.folding,
-                      decorations: _decorations,
-                      annotations: widget.lineAnnotations,
-                    ),
+                child: CustomPaint(
+                  painter: EditorGutterPainter(
+                    layout: layout,
+                    geometry: geometry,
+                    scrollTop: paintScrollTop,
+                    background: widget.backgroundColor,
+                    theme: theme,
+                    glyphs: glyphs,
+                    lineNumbers: lineNumbers,
+                    lineNumberOf: widget.lineNumberOf,
+                    activeLines: activeLines,
+                    cursorLine: primary.isValid
+                        ? snapshot
+                              .positionAtOffset(
+                                primary.extentOffset.clamp(
+                                  0,
+                                  snapshot.text.length,
+                                ),
+                              )
+                              .lineNumber
+                        : 0,
+                    folding: _folding,
+                    foldingVersion: _foldingVersion,
+                    showFoldingControls: _hover == _Part.gutter,
+                    foldingEnabled: widget.folding,
+                    decorations: _decorations,
+                    annotations: widget.lineAnnotations,
                   ),
                 ),
               ),
             ),
             if (_zones.isNotEmpty)
-              ..._zoneWidgets(layout, geometry, content: false, glyphs: glyphs),
+              ..._zoneWidgets(
+                layout,
+                geometry,
+                content: false,
+                scrollTop: paintScrollTop,
+                glyphs: glyphs,
+              ),
             if (widget.gutterIconBuilder != null &&
                 widget.glyphMargin &&
                 !_decorations.isEmpty)

@@ -3673,7 +3673,9 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       if (snapshot.model case final model?) {
         for (final (kind, value) in [
           (KernelChoiceKind.effort, snapshot.effort),
-          if (before.model == model)
+          if (before.model == model &&
+              before.context != null &&
+              snapshot.context != before.context)
             (KernelChoiceKind.context, snapshot.context),
         ]) {
           final key = modelSettingKey(kind, model);
