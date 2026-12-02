@@ -115,6 +115,7 @@ class EditorPart extends StatelessWidget {
                     : null,
                 onMarkdownPreview: (preview) =>
                     unawaited(markdown.setPreview(preview)),
+                onToggleTail: workspace.toggleTailing,
                 page: page == null
                     ? null
                     : ExtensionPageTab(service: extensions),
@@ -140,11 +141,13 @@ class EditorPart extends StatelessWidget {
                 ListenableBuilder(
                   listenable: Listenable.merge([editors.caret, language]),
                   builder: (context, _) => IdeBreadcrumbs(
-                    root: workspace.root,
+                    root: active.isLocal ? '' : workspace.root,
                     path: active.path,
-                    onReveal: services.get<ExplorerService>().reveal,
-                    symbols: language.symbolPath,
-                    onSymbol: language.revealSymbol,
+                    onReveal: active.isLocal
+                        ? (_) {}
+                        : services.get<ExplorerService>().reveal,
+                    symbols: active.isLocal ? const [] : language.symbolPath,
+                    onSymbol: active.isLocal ? null : language.revealSymbol,
                   ),
                 ),
             ],

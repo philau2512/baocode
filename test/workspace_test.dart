@@ -11,6 +11,7 @@ import 'package:baocode/chat/chat_screen.dart';
 import 'package:baocode/chat/chat_session.dart';
 import 'package:baocode/chat/chat_find.dart';
 import 'package:baocode/chat/composer/composer_embeds.dart';
+import 'package:baocode/icons/project_icon.dart';
 import 'package:baocode/kernel/agent_kernel.dart';
 import 'package:baocode/kernel/claude_code/claude_code_kernel.dart';
 import 'package:baocode/kernel/claude_code/mock_claude_code_transport.dart';
@@ -24,6 +25,8 @@ import 'package:baocode/workspace/chat_grid.dart';
 import 'package:baocode/workspace/editor_launcher.dart';
 import 'package:baocode/workspace/preference_store.dart';
 import 'package:baocode/workspace/workspace.dart';
+
+import 'kernel_test.dart' show FakeCli;
 
 /// Sessions as Claude Code keeps them: one recorded, in one project, and
 /// any [started] since (e.g. in a terminal).
@@ -325,8 +328,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.tap(find.text('Delete'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('from Claude Code too'), findsOneWidget);
-    await tester.tap(find.text('Delete').last);
+    // Not yet: a moment later, unless called off.
+    expect(inSidebar(find.text('Write a.txt and read it back')), findsNothing);
+    expect(FakeCatalog.deleted, isEmpty);
+    await tester.pump(Workspace.deleteDelay);
     await tester.pump(const Duration(milliseconds: 300));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     expect(FakeCatalog.deleted, ['eafc328b']);
@@ -395,6 +400,59 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 600));
     expect((await drafts.read()).keys, {'new:/tmp/project'});
+  });
+
+  testWidgets('messages queued as the app quits are back in the composer '
+      'the next run, after what was typed', (tester) async {
+    final drafts = MemoryPreferenceStore();
+    // A CLI that keeps at its turn: the messages after it wait.
+    final cli = FakeCli();
+    late final KernelDescriptor busy;
+    busy = KernelDescriptor(
+      id: 'claude-code',
+      label: 'Claude Code',
+      icon: Icons.auto_awesome_rounded,
+      description: '',
+      catalog: FakeCatalog(),
+      create: (context) => ClaudeCodeKernel(
+        busy,
+        context,
+        start: (_) async => cli,
+        readHistory: _readHistory,
+      ),
+    );
+    var workspace = await pumpLoaded(tester, drafts: drafts, kernel: busy);
+    AgentThread keptThread() => workspace.threads.firstWhere(
+      (thread) => thread.id == FakeCatalog.kept.id,
+    );
+    workspace.select(keptThread());
+    await tester.pump();
+    final session = keptThread().session;
+    session.send(const ComposerMessage(text: 'Fix the build'));
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(session.isStreaming, isTrue);
+    session
+      ..send(const ComposerMessage(text: 'and lint'))
+      ..send(const ComposerMessage(text: 'then commit'));
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(
+      [for (final (_, item) in session.queued) item.text],
+      ['and lint', 'then commit'],
+    );
+    session.draft.save(
+      'Half typed',
+      const TextSelection.collapsed(offset: 4),
+      const [],
+    );
+
+    await tester.runAsync(workspace.keepQueued);
+    await tester.pumpWidget(const SizedBox());
+    workspace = await pumpLoaded(tester, drafts: drafts);
+    expect(
+      keptThread().session.draft.content,
+      'Half typed\n\nand lint\n\nthen commit',
+    );
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('a draft kept by a version before, as the old editor\'s '
@@ -607,6 +665,139 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets(
+    'auxiliary title wins over a faster backend automatic title (#1449)',
+    (tester) async {
+      final renames = <String>[];
+      final generated = Completer<String?>();
+      final workspace = await pumpLoaded(
+        tester,
+        kernel: titledClaude(renames),
+        titler: (_, {model, location, session}) => generated.future,
+      );
+      final thread = workspace.selected;
+      thread.session.send(const ComposerMessage(text: '修复登录测试'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+
+      // Backend (e.g. Antigravity) pushes its own English title first.
+      _Renames.last!.say({
+        'type': 'system',
+        'subtype': 'session_title_changed',
+        'title': 'Fix Login Test',
+        'automatic': true,
+      });
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      // Held back while the auxiliary titler is still running: does not flash
+      // the English title or lock the session as user-renamed.
+      expect(thread.title, '修复登录测试');
+      expect(renames, isEmpty);
+
+      // Auxiliary model finishes: its title wins and is persisted via rename.
+      generated.complete('修复登录问题');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(thread.title, '修复登录问题');
+      expect(inSidebar(find.text('修复登录问题')), findsOneWidget);
+      expect(renames, ['修复登录问题']);
+
+      // A late backend automatic title cannot overwrite it either.
+      _Renames.last!.say({
+        'type': 'system',
+        'subtype': 'session_title_changed',
+        'title': 'Late English Title',
+        'automatic': true,
+      });
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(thread.title, '修复登录问题');
+      expect(renames, ['修复登录问题']);
+
+      thread.session.stop();
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
+  testWidgets(
+    'backend automatic title falls back when auxiliary titler gives none (#1449)',
+    (tester) async {
+      final renames = <String>[];
+      final generated = Completer<String?>();
+      final workspace = await pumpLoaded(
+        tester,
+        kernel: titledClaude(renames),
+        titler: (_, {model, location, session}) => generated.future,
+      );
+      final thread = workspace.selected;
+      thread.session.send(const ComposerMessage(text: 'Fix login'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+
+      _Renames.last!.say({
+        'type': 'system',
+        'subtype': 'session_title_changed',
+        'title': 'Fix Login Bug',
+        'automatic': true,
+      });
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(thread.title, 'Fix login');
+
+      // Auxiliary titler returns null: falls back to the backend's automatic
+      // title without forging a custom rename.
+      generated.complete(null);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(thread.title, 'Fix Login Bug');
+      expect(inSidebar(find.text('Fix Login Bug')), findsOneWidget);
+      expect(renames, isEmpty);
+
+      // User can still explicitly rename afterwards.
+      workspace.rename(thread, 'My Custom Name');
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(thread.title, 'My Custom Name');
+      expect(renames, ['My Custom Name']);
+
+      thread.session.stop();
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
+  testWidgets(
+    'backend automatic title arriving after failed auxiliary titler is applied (#1449)',
+    (tester) async {
+      final renames = <String>[];
+      final workspace = await pumpLoaded(
+        tester,
+        kernel: titledClaude(renames),
+        titler: (_, {model, location, session}) async => null,
+      );
+      final thread = workspace.selected;
+      thread.session.send(const ComposerMessage(text: 'Fix login'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(thread.title, 'Fix login');
+
+      _Renames.last!.say({
+        'type': 'system',
+        'subtype': 'session_title_changed',
+        'title': 'Fix Login Bug',
+        'automatic': true,
+      });
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      expect(thread.title, 'Fix Login Bug');
+      expect(renames, isEmpty);
+
+      thread.session.stop();
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
   testWidgets('a kept session keeps its title', (tester) async {
     final asked = <String>[];
     final workspace = await pumpLoaded(
@@ -725,10 +916,7 @@ void main() {
       isNot(contains(modelSettingKey(KernelChoiceKind.context, '@gw/m'))),
     );
     expect(settings[modelSettingKey(KernelChoiceKind.context, 'opus')], '1m');
-    expect(
-      settings[modelSettingKey(KernelChoiceKind.effort, '@gw/m')],
-      'high',
-    );
+    expect(settings[modelSettingKey(KernelChoiceKind.effort, '@gw/m')], 'high');
 
     // Once: one picked since stays.
     (store.preferences['settings'] as Map)[modelSettingKey(
@@ -1207,8 +1395,8 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         workspace = await pumpLoaded(tester, preferences: store);
         expect(workspace.grid.panes, hasLength(2));
-        expect(workspace.grid.at(0)?.id, isNull);
-        expect(workspace.grid.at(2)?.id, FakeCatalog.kept.id);
+        expect(workspace.grid.panes.first.id, isNull);
+        expect(workspace.grid.panes.last.id, FakeCatalog.kept.id);
         expect(workspace.grid.rowsSplit, isTrue);
         expect(workspace.grid.columnsSplit, isFalse);
         expect(workspace.current?.id, FakeCatalog.kept.id);
@@ -1224,7 +1412,7 @@ void main() {
         (thread) => thread.record?.id == FakeCatalog.kept.id,
       );
       workspace.openBeside(kept, draft, PaneSide.right);
-      workspace.grid.setColumnRatioIn(0, .3);
+      workspace.grid.setRatio((group: null, index: 0), .3);
       workspace.keepGridLines();
 
       // The next run.
@@ -1236,10 +1424,10 @@ void main() {
       expect(panes.first.id, isNull);
       expect(panes.first.project.path, '/tmp/project');
       expect(panes.last.record?.id, FakeCatalog.kept.id);
-      expect(workspace.grid.at(0), same(panes.first));
-      expect(workspace.grid.at(1), same(panes.last));
+      expect(workspace.grid.topLeft, same(panes.first));
+      expect(workspace.grid.topRight, same(panes.last));
       expect(workspace.selected, same(panes.last));
-      expect(workspace.grid.columnRatios, [.3, .3]);
+      expect(workspace.grid.ratioOf((group: null, index: 0)), .3);
     });
 
     testWidgets("each pane's tabs, and the one shown, survive a restart", (
@@ -1267,19 +1455,19 @@ void main() {
         ..openInPlaceOf(byId('tab-a'), byId('tab-b'))
         ..raiseCovered(byId('tab-b'), byId('tab-a'));
       List<String?> tabs() => [
-        for (final tab in workspace.grid.tabs(workspace.grid.at(1)!)) tab.id,
+        for (final tab in workspace.grid.tabs(workspace.grid.topRight!)) tab.id,
       ];
       expect(tabs(), [FakeCatalog.kept.id, 'tab-a', 'tab-b']);
-      expect(workspace.grid.at(1)?.id, 'tab-a');
+      expect(workspace.grid.topRight?.id, 'tab-a');
 
       await tester.pumpWidget(const SizedBox());
       workspace = await pumpLoaded(tester, preferences: store);
       expect(workspace.grid.panes, hasLength(2));
       expect(tabs(), [FakeCatalog.kept.id, 'tab-a', 'tab-b']);
-      expect(workspace.grid.at(1)?.id, 'tab-a');
-      expect(workspace.grid.tabs(workspace.grid.at(0)!), hasLength(1));
+      expect(workspace.grid.topRight?.id, 'tab-a');
+      expect(workspace.grid.tabs(workspace.grid.topLeft!), hasLength(1));
       // The one covered last shows when the shown one closes.
-      expect(workspace.grid.uncover(workspace.grid.at(1)!)?.id, 'tab-b');
+      expect(workspace.grid.uncover(workspace.grid.topRight!)?.id, 'tab-b');
     });
 
     testWidgets("an agent that is no more leaves its pane to the others", (
@@ -1295,10 +1483,248 @@ void main() {
       });
       final workspace = await pumpLoaded(tester, preferences: store);
       expect(workspace.grid.panes.single.record?.id, FakeCatalog.kept.id);
-      expect(workspace.grid.at(3), same(workspace.grid.panes.single));
+      expect(workspace.grid.groups, [
+        [workspace.grid.panes.single],
+      ]);
       expect(workspace.selected, same(workspace.grid.panes.single));
     });
   });
+
+  testWidgets('a project stays listed once its last agent is deleted', (
+    tester,
+  ) async {
+    final kept = await _deleteLastAgent(
+      tester,
+      before: (workspace, project) => workspace
+        ..renameProject(project, 'Kept')
+        ..setPinnedProject(project, true)
+        ..setIcon(project, const EmojiIcon('📌')),
+    );
+    // Listed next run though no kernel keeps a session there now.
+    expect((kept.store.preferences['sidebar'] as Map)['folders'], [
+      '/tmp/kept',
+    ]);
+    expect(kept.project.name, 'Kept');
+    expect(kept.sidebar, contains('/tmp/kept'));
+    expect(kept.threads, isEmpty);
+    // What was kept of it stays with it.
+    expect(kept.pinned, ['/tmp/kept']);
+    expect(kept.icon, isA<EmojiIcon>());
+  });
+
+  testWidgets('a new agent nothing was sent to keeps its project listed '
+      'too', (tester) async {
+    // It keeps no session of its own: the project is deleted empty all the
+    // same, and stays listed.
+    final kept = await _deleteLastAgent(
+      tester,
+      before: (workspace, project) {
+        workspace.create(project: project);
+        expect(
+          workspace.threads.where((t) => t.project == project),
+          hasLength(2),
+        );
+      },
+    );
+    expect(kept.sidebar, contains('/tmp/kept'));
+  });
+
+  testWidgets('a renamed or archived unsent agent still keeps its project '
+      'listed when the last kept session is deleted', (tester) async {
+    final kept = await _deleteLastAgent(
+      tester,
+      before: (workspace, project) {
+        final renamed = workspace.create(project: project);
+        workspace.rename(renamed, 'Draft');
+        final archived = workspace.create(project: project);
+        workspace.setArchived(archived, true);
+        expect(renamed.untouched, isFalse);
+        expect(renamed.id, isNull);
+        expect(archived.untouched, isFalse);
+        expect(archived.id, isNull);
+      },
+    );
+    expect((kept.store.preferences['sidebar'] as Map)['folders'], [
+      '/tmp/kept',
+    ]);
+    expect(kept.sidebar, contains('/tmp/kept'));
+    expect(kept.threads, isEmpty);
+  });
+
+  testWidgets('deleting all archived agents keeps an emptied project listed', (
+    tester,
+  ) async {
+    final kept = await _deleteLastAgent(
+      tester,
+      remove: (workspace, only) {
+        workspace
+          ..setArchived(only, true)
+          ..deleteArchived();
+      },
+    );
+    expect((kept.store.preferences['sidebar'] as Map)['folders'], [
+      '/tmp/kept',
+    ]);
+    expect(kept.sidebar, contains('/tmp/kept'));
+    expect(kept.threads, isEmpty);
+  });
+
+  testWidgets('deleting the last agent of a hidden project does not keep it '
+      'in folders', (tester) async {
+    final catalog = _DeletingCatalog([
+      SessionRecord(
+        id: 'only',
+        title: 'Only',
+        updatedAt: DateTime(2026, 9, 28),
+        cwd: '/tmp/kept',
+        path: 'test/fixtures/claude_code/history.jsonl',
+      ),
+    ]);
+    final store = MemoryPreferenceStore();
+    var workspace = await pumpLoaded(
+      tester,
+      preferences: store,
+      kernel: _deletingClaude(catalog),
+    );
+    final project = workspace.projects.singleWhere(
+      (project) => project.path == '/tmp/kept',
+    );
+    workspace
+      ..archiveAll(project)
+      ..deleteArchived();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    expect((store.preferences['sidebar'] as Map)['folders'], isEmpty);
+
+    await tester.pumpWidget(const SizedBox());
+    workspace = await pumpLoaded(
+      tester,
+      preferences: store,
+      kernel: _deletingClaude(catalog),
+    );
+    expect(
+      workspace.sidebarProjects.map((project) => project.path),
+      isNot(contains('/tmp/kept')),
+    );
+    expect((store.preferences['sidebar'] as Map)['folders'], isEmpty);
+  });
+}
+
+/// [Workspace] as the next run reads it, after a project's last agent was
+/// deleted ([before]: what is done to it first).
+typedef _NextRun = ({
+  MemoryPreferenceStore store,
+  Project project,
+  Iterable<String> sidebar,
+  Iterable<String> threads,
+  Iterable<String> pinned,
+  ProjectIcon? icon,
+});
+
+Future<_NextRun> _deleteLastAgent(
+  WidgetTester tester, {
+  void Function(Workspace workspace, Project project)? before,
+  void Function(Workspace workspace, AgentThread only)? remove,
+}) async {
+  final catalog = _DeletingCatalog([
+    SessionRecord(
+      id: 'only',
+      title: 'Only',
+      updatedAt: DateTime(2026, 9, 28),
+      cwd: '/tmp/kept',
+      path: 'test/fixtures/claude_code/history.jsonl',
+    ),
+  ]);
+  final store = MemoryPreferenceStore();
+  var workspace = await pumpLoaded(
+    tester,
+    preferences: store,
+    kernel: _deletingClaude(catalog),
+  );
+  final project = workspace.projects.singleWhere(
+    (project) => project.path == '/tmp/kept',
+  );
+  before?.call(workspace, project);
+  final only = workspace.threads.singleWhere(
+    (thread) => thread.record?.id == 'only',
+  );
+  if (remove != null) {
+    remove(workspace, only);
+  } else {
+    workspace.delete(only);
+  }
+  await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+
+  // The next run.
+  await tester.pumpWidget(const SizedBox());
+  workspace = await pumpLoaded(
+    tester,
+    preferences: store,
+    kernel: _deletingClaude(catalog),
+  );
+  final kept = workspace.projects.singleWhere(
+    (project) => project.path == '/tmp/kept',
+  );
+  return (
+    store: store,
+    project: kept,
+    sidebar: workspace.sidebarProjects.map((project) => project.path),
+    threads: [
+      for (final thread in workspace.threads)
+        if (thread.record?.id != null) thread.record!.id,
+    ],
+    pinned: [
+      for (final project in workspace.sidebarProjects)
+        if (workspace.isPinnedProject(project)) project.path,
+    ],
+    icon: workspace.iconOf(kept),
+  );
+}
+
+/// Sessions that are gone once deleted, as Claude Code's are: a project
+/// with none left is listed no longer.
+class _DeletingCatalog implements SessionCatalog {
+  _DeletingCatalog(this.sessions);
+
+  final List<SessionRecord> sessions;
+
+  @override
+  Future<List<ProjectRecord>> projects() async {
+    final byCwd = <String, List<SessionRecord>>{};
+    for (final session in sessions) {
+      (byCwd[session.cwd] ??= []).add(session);
+    }
+    return [
+      for (final MapEntry(key: cwd, value: kept) in byCwd.entries)
+        ProjectRecord(path: cwd, sessions: kept),
+    ];
+  }
+
+  @override
+  Future<List<SessionRecord>> sessionsIn(String cwd) async => [
+    for (final session in sessions)
+      if (session.cwd == cwd) session,
+  ];
+
+  @override
+  Future<void> delete(String id) async =>
+      sessions.removeWhere((session) => session.id == id);
+}
+
+KernelDescriptor _deletingClaude(_DeletingCatalog catalog) {
+  late final KernelDescriptor kernel;
+  return kernel = KernelDescriptor(
+    id: 'claude-code',
+    label: 'Claude Code',
+    icon: Icons.auto_awesome_rounded,
+    description: '',
+    catalog: catalog,
+    create: (context) => ClaudeCodeKernel(
+      kernel,
+      context,
+      start: MockClaudeCodeTransport.start,
+      readHistory: _readHistory,
+    ),
+  );
 }
 
 class _FailingCatalog implements SessionCatalog {
