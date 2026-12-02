@@ -294,13 +294,21 @@ final class AntigravityKernel
   Future<void> loadEarlier() => Future.value();
 
   @override
+  Future<List<({String promptUuid, int occurrences})>> searchEarlier(
+    RegExp pattern,
+  ) => Future.value(const []);
+
+  @override
+  Future<void> loadUntil(String promptUuid) => Future.value();
+
+  @override
   int get contextWindow => 1_000_000;
 
   @override
   List<RateLimitWindow> get accountLimits => const [];
 
   @override
-  Future<void> refreshUsage() async {
+  Future<void> refreshUsage({bool force = false}) async {
     final report = await inspectAgyContext(
       cwd: _cwd,
       conversation: _sessionId ?? _context.resume?.id,
