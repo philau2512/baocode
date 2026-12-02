@@ -4105,6 +4105,97 @@ void main() {
         isEmpty,
       );
     });
+
+    test(
+      'loads AGY skills and custom commands into commands list and expands custom slash commands',
+      () async {
+        final sep = Platform.pathSeparator;
+
+        File('${home.path}$sep.claude${sep}commands${sep}cook.md')
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            '---\ndescription: Cook feature\n---\nCook: \$ARGUMENTS',
+          );
+        File(
+          '${home.path}$sep.gemini${sep}antigravity${sep}skills${sep}agy-skill${sep}SKILL.md',
+        )
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            '---\nname: agy-skill\ndescription: AGY skill desc\n---\nFollow AGY skill.',
+          );
+        File(
+          '${home.path}$sep.gemini${sep}antigravity${sep}global_workflows${sep}audit.md',
+        )
+          ..createSync(recursive: true)
+          ..writeAsStringSync(
+            '---\ndescription: Audit workflow\n---\nRun audit on \$ARGUMENTS',
+          );
+
+        final prompts = <String>[];
+        final agent = FakeAgent((agent, method, params) async {
+          switch (method) {
+            case 'initialize':
+              return const {};
+            case 'session/new':
+              return {
+                'sessionId': 'sess-cmd',
+                'availableCommands': [
+                  {'name': 'plan', 'description': 'Plan mode'},
+                ],
+              };
+            case 'session/set_mode':
+              return const {};
+            case 'session/prompt':
+              final prompt = (params['prompt'] as List).cast<Map>();
+              prompts.add(prompt.map((b) => b['text']).join('\n'));
+              agent.say('sess-cmd', {
+                'sessionUpdate': 'agent_message_chunk',
+                'content': {'type': 'text', 'text': 'ok'},
+              });
+              return {'stopReason': 'end_turn'};
+            default:
+              return const {};
+          }
+        });
+
+        final transport = await AgyTransport.start(
+          ClaudeLaunch(cwd: cwd, agy: true),
+          runtime: FakeRuntime(() => agent),
+        );
+        addTearDown(transport.close);
+        final kernel = Kernel(transport);
+
+        transport.write({
+          'type': 'control_request',
+          'request_id': 'init-agy-cmd',
+          'request': {'subtype': 'initialize'},
+        });
+        while (!kernel.seen.any(
+          (m) =>
+              m['type'] == 'control_response' &&
+              (m['response'] as Map?)?['request_id'] == 'init-agy-cmd',
+        )) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        final initResp = kernel.seen.lastWhere(
+          (m) =>
+              m['type'] == 'control_response' &&
+              (m['response'] as Map?)?['request_id'] == 'init-agy-cmd',
+        );
+        final commands =
+            (((initResp['response'] as Map)['response'] as Map)['commands']
+                    as List)
+                .cast<Map>();
+        final names = commands.map((c) => c['name']).toSet();
+        expect(names, containsAll(['plan', 'cook', 'agy-skill', 'audit']));
+
+        await kernel.send('/cook fix login', uuid: 'u-cook');
+        expect(prompts.last, contains('Cook: fix login'));
+
+        await kernel.send('/plan my feature', uuid: 'u-plan');
+        expect(prompts.last, startsWith('/plan my feature'));
+      },
+    );
   });
 }
 

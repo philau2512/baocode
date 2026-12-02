@@ -552,7 +552,10 @@ class AgyTransportCore {
       ..begun = DateTime.now()
       ..prompt = connection.request('session/prompt', {
         'sessionId': session,
-        'prompt': _acpPrompt(content),
+        'prompt': _acpPrompt(
+          content,
+          expandSlashCommand: _expandCustomSlashCommand,
+        ),
       });
     return true;
   }
@@ -686,7 +689,11 @@ class AgyTransportCore {
       if (handoff != null) _handedOff += agyTokens(handoff);
       turn.prompt = _connection!.request('session/prompt', {
         'sessionId': session,
-        'prompt': _acpPrompt(content, handoff: handoff),
+        'prompt': _acpPrompt(
+          content,
+          handoff: handoff,
+          expandSlashCommand: _expandCustomSlashCommand,
+        ),
       });
       // Ended by one the user folded in ([_steer]): on in that one.
       while (true) {
@@ -869,9 +876,26 @@ class AgyTransportCore {
   /// with `\n`-separated trailing blocks; for `/compact`, synthetic
   /// `<system-reminder>` notes are dropped so `agy` does not treat them as
   /// compaction instructions or run an unwanted follow-up reply.
+  String? _expandCustomSlashCommand(String name, String args) {
+    final builtins = _commands.isNotEmpty ? _commands : _defaultBuiltinCommands;
+    for (final command in builtins) {
+      final rawName = '${command['name'] ?? ''}'.trim();
+      final normalized = rawName.startsWith('/') ? rawName.substring(1) : rawName;
+      if (normalized == name) return null;
+    }
+    final brief = _toldBrief ??= _brief(prepareAutoMemory: false);
+    for (final command in brief.commands) {
+      if (command.name.trim() == name) {
+        return command.expand(args);
+      }
+    }
+    return null;
+  }
+
   static List<Map<String, Object?>> _acpPrompt(
     List<Map<String, Object?>> content, {
     String? handoff,
+    String? Function(String name, String args)? expandSlashCommand,
   }) {
     final slash = _slashCommandIn(content);
     if (slash == null) {
@@ -881,8 +905,11 @@ class AgyTransportCore {
       ];
     }
 
+    final expanded = expandSlashCommand?.call(slash.name, slash.args);
+    final commandText =
+        (expanded != null && expanded.trim().isNotEmpty) ? expanded : slash.text;
     final out = <Map<String, Object?>>[
-      {'type': 'text', 'text': slash.text},
+      {'type': 'text', 'text': commandText},
     ];
     void appendText(String text) {
       if (text.isEmpty) return;
@@ -3317,6 +3344,16 @@ class AgyTransportCore {
       });
     }
     final brief = _toldBrief ??= _brief(prepareAutoMemory: false);
+    for (final command in brief.commands) {
+      final name = command.name.trim();
+      if (name.isEmpty || !seen.add(name)) continue;
+      out.add({
+        'name': name,
+        'description': command.description,
+        'builtin': false,
+        'argumentHint': command.argumentHint,
+      });
+    }
     for (final skill in brief.skills) {
       final name = skill.name.trim();
       if (name.isEmpty || !seen.add(name)) continue;

@@ -42,6 +42,7 @@ class ForeignBrief {
     this.text,
     this.files = const [],
     this.skills = const [],
+    this.commands = const [],
     this.autoMemoryDir,
   });
 
@@ -82,19 +83,32 @@ class ForeignBrief {
       }
     }
     final overrides = settings.skillOverrides;
+    final allCommands = loadPromptCommands(
+      paths: paths,
+      cwd: cwd,
+      plugins: loadPlugins(paths, settings),
+      additional: additional,
+    );
     final skills = [
-      for (final command in loadPromptCommands(
-        paths: paths,
-        cwd: cwd,
-        plugins: loadPlugins(paths, settings),
-        additional: additional,
-      ))
+      for (final command in allCommands)
         if (command.isSkill &&
             command.modelInvocable &&
             command.source != 'bundled' &&
             overrides[command.name] != 'off' &&
             overrides[command.name] != 'user-invocable-only')
           command,
+    ];
+    final commands = [
+      for (final command in allCommands)
+        if (command.source != 'bundled' &&
+            command.userInvocable &&
+            overrides[command.name] != 'off')
+          (
+            name: command.name,
+            description: command.description,
+            argumentHint: command.argumentHint ?? '',
+            expand: (String args) => command.withBaseDir(command.expand(args)),
+          ),
     ];
     final files = [
       for (final file in memory)
@@ -139,6 +153,7 @@ class ForeignBrief {
       text: parts.isEmpty ? null : parts.join('\n\n'),
       files: files,
       skills: listed,
+      commands: commands,
       autoMemoryDir: autoMemoryDir,
     );
   }
@@ -152,6 +167,18 @@ class ForeignBrief {
 
   /// Each skill's line.
   final List<({String name, String text})> skills;
+
+  /// User-invocable skills and custom commands (from `.claude/`, `.agent/`,
+  /// `.agents/`, `~/.gemini/antigravity/`).
+  final List<
+    ({
+      String name,
+      String description,
+      String argumentHint,
+      String Function(String args) expand,
+    })
+  >
+  commands;
 
   /// The folder the agent's own memory of this project is kept in; null when
   /// auto memory is turned off.
