@@ -419,7 +419,20 @@ Map<String, Object?> _todo(String content, Object? status) => {
       }
     case 'read':
       if (call.path case final path?) {
-        return (name: 'Read', input: {'file_path': path});
+        // agy reads a slice of a file, from line to line (both counted from
+        // 1, both in): Claude Code's offset (the first line) and limit (how
+        // many).
+        final start = _line(input['StartLine'] ?? input['start_line']);
+        final end = _line(input['EndLine'] ?? input['end_line']);
+        return (
+          name: 'Read',
+          input: {
+            'file_path': path,
+            'offset': ?start,
+            if (start != null && end != null && end >= start)
+              'limit': end - start + 1,
+          },
+        );
       }
     case 'search':
       final rawSearchPath =
@@ -939,6 +952,16 @@ String _cut(String text) => text.length <= maxResultChars
 
 String? _string(Object? value) =>
     value is String && value.trim().isNotEmpty ? value : null;
+
+/// A line number an agent gives as a number or as text, counting from 1.
+int? _line(Object? value) => switch (value) {
+  final int value when value > 0 => value,
+  final String value => switch (int.tryParse(value.trim())) {
+    final parsed? when parsed > 0 => parsed,
+    _ => null,
+  },
+  _ => null,
+};
 
 final _slashedDrive = RegExp(r'^/[A-Za-z]:([/\\]|$)');
 

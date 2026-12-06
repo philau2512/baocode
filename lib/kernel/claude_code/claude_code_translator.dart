@@ -1765,10 +1765,7 @@ class ClaudeTranslator {
         kind: ToolKind.read,
         target: base(path('file_path')),
         path: path('file_path'),
-        detail: switch ((input['offset'], input['limit'])) {
-          (final int offset, final int limit) => 'L$offset-${offset + limit}',
-          _ => null,
-        },
+        detail: _readLines(input, output),
         status: status,
         output: outcome == _Outcome.done ? null : output,
         // An image file, as the agent saw it.
@@ -3933,6 +3930,26 @@ class ClaudeTranslator {
   static String? _short(String text) {
     if (text.isEmpty) return null;
     return text.length > 2000 ? '${text.substring(0, 2000)}…' : text;
+  }
+
+  /// The lines a Read showed, as its row says them (`L10-16`): the lines it
+  /// asked for (`offset`, then `limit` of them), else the ones the agent
+  /// said it showed (agy reads a slice, its result starting `Showing lines
+  /// 301-379 of 379`).
+  static String? _readLines(Map<String, Object?> input, String? output) {
+    if (input['offset'] case final int offset when offset > 0) {
+      return switch (input['limit']) {
+        final int limit when limit > 1 => 'L$offset-${offset + limit - 1}',
+        _ => 'L$offset',
+      };
+    }
+    final match = RegExp(
+      r'^Showing lines (\d+)-(\d+) of \d+',
+    ).firstMatch(output ?? '');
+    if (match == null) return null;
+    final start = int.parse(match[1]!);
+    final end = int.parse(match[2]!);
+    return end > start ? 'L$start-$end' : 'L$start';
   }
 
   /// A web search's output shortened as [_short], but its `Links: [...]`
