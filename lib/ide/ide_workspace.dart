@@ -643,6 +643,17 @@ class IdeWorkspace extends ChangeNotifier
   };
   final IdeGitRepository? _git;
 
+  /// A folder's project whose own folder is no repository: CHANGES lists
+  /// the repositories of its subfolders, each under its header. A workspace
+  /// of several folders lists the one shown alone.
+  @override
+  bool get listsEveryRepository =>
+      !isMultiRoot &&
+      switch (_git) {
+        final git? => git.loaded && !git.isRepository,
+        null => false,
+      };
+
   IdeGitRepository? get _pickedGit {
     if (!isMultiRoot && (_found[root]?.isEmpty ?? true)) return _git;
     final own = _ownRepositories;

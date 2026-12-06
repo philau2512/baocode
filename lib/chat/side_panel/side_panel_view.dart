@@ -2361,6 +2361,15 @@ class _SidePanelScmHost implements IdeScmHost {
   @override
   IdeGitRepository? get git => view._git;
 
+  /// A project's folder that is no repository lists those found in its
+  /// subfolders; a workspace lists the one shown alone.
+  @override
+  bool get listsEveryRepository =>
+      !view._isWorkspace &&
+      view.git != null &&
+      view.git!.loaded &&
+      !view.git!.isRepository;
+
   @override
   void selectRepository(IdeGitRepository git) {
     final root = view.session.root;

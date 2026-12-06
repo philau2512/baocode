@@ -261,9 +261,12 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
   IdeScmSession _sessionOf(IdeGitRepository git) =>
       identical(git, _git) ? _session : widget.sessionOf?.call(git) ?? _session;
 
-  /// The repositories listed: the one chosen in the log's repository menu
-  /// alone, not each of the host's.
-  List<IdeGitRepository> get _repositories => [?_git];
+  /// The repositories listed: each of the host's where it lists them all (a
+  /// folder's project whose own folder is no repository), the one chosen in
+  /// the log's repository menu otherwise.
+  List<IdeGitRepository> get _repositories => widget.host.listsEveryRepository
+      ? _allRepositories
+      : [?_git];
 
   /// Each of the host's repositories, else its one: the changelists span
   /// them all.
@@ -663,6 +666,7 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
     ];
     // Under its header where the host has several: which one is committed.
     final several = _allRepositories.length > 1;
+    final every = widget.host.listsEveryRepository;
     final rows = <_Row>[];
     for (final git in repositories) {
       final state = git.state!;
@@ -671,7 +675,9 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
       final ignored = _sessionOf(git).showIgnored
           ? _ignoredOf(git)
           : const <IdeGitResource>[];
-      if (all.isEmpty && several) continue;
+      // Its header alone where the host lists every repository: which ones
+      // there are shows, those without changes too.
+      if (all.isEmpty && several && !every) continue;
       var depth = 0;
       String? parent;
       if (several) {
