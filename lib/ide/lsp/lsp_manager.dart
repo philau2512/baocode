@@ -68,6 +68,14 @@ class _Server {
   final List<DateTime> crashes = [];
   Timer? idleTimer;
   Timer? retryTimer;
+
+  /// It reported [statusProgress] gone: indexed and built.
+  bool ready = false;
+
+  /// The generation whose diagnostics were re-checked after [ready], so one
+  /// check a run at most.
+  int? revalidated;
+  Timer? revalidateTimer;
 }
 
 /// The language servers of one project: starts the servers a document's
@@ -161,6 +169,10 @@ class LspManager extends ChangeNotifier
 
   /// Diagnostics by document path, then by server.
   final _diagnostics = <String, Map<_Server, List<LspDiagnostic>>>{};
+
+  /// The `publishDiagnostics` version each held diagnostic was reported at:
+  /// a server still working in the background can report an older state late.
+  final _diagnosticVersions = <String, Map<_Server, int>>{};
   final _edits = StreamController<LspApplyEditRequest>.broadcast();
   final _serverMessages = StreamController<LspServerMessage>.broadcast();
   final _progressChanges = ValueNotifier(0);
@@ -216,6 +228,9 @@ class LspManager extends ChangeNotifier
     );
     final doc = _Document(path, _uriOf(path), language, text, version);
     _documents[path] = doc;
+    // A new session of the file starts its versions afresh: what a server
+    // reported for the last one says nothing of this one.
+    _diagnosticVersions.remove(path);
     for (final id in language?.servers ?? const <String>[]) {
       final definition = catalog.server(id);
       if (definition == null) {
@@ -258,9 +273,19 @@ class LspManager extends ChangeNotifier
     final client = server.client;
     if (server.state == LanguageServerState.running && client != null) {
       client.didOpen(doc.uri, doc.languageId, doc.version, doc.text);
+      _revalidateOpened(server, doc, client);
     } else {
       unawaited(_ensure(server));
     }
+  }
+
+  /// A server reports again only on the files it rebuilt, so an error it left
+  /// on [doc] after an earlier run stays until that file is saved. Save it as
+  /// the editor's save does, once it shows: the server's answer then replaces
+  /// the error or clears it.
+  void _revalidateOpened(_Server server, _Document doc, LspClient client) {
+    if (!(_diagnostics[doc.path]?.containsKey(server) ?? false)) return;
+    client.didSave(doc.uri, doc.text);
   }
 
   @override
@@ -299,6 +324,7 @@ class LspManager extends ChangeNotifier
       if (missing.isNotEmpty) {
         for (final path in missing) {
           _diagnostics.remove(path);
+          _diagnosticVersions.remove(path);
         }
         _notify();
       }
@@ -355,6 +381,7 @@ class LspManager extends ChangeNotifier
       if (text == null) {
         // File no longer exists on disk: remove its diagnostics immediately.
         _diagnostics.remove(path);
+        _diagnosticVersions.remove(path);
         continue;
       }
 
@@ -565,6 +592,11 @@ class LspManager extends ChangeNotifier
       ..projectErrors.clear()
       ..notified.clear()
       ..lastLog = const [];
+    server.revalidateTimer?.cancel();
+    server
+      ..revalidateTimer = null
+      ..ready = false
+      ..revalidated = null;
     _notify();
     LspClient? client;
     try {
@@ -606,8 +638,8 @@ class LspManager extends ChangeNotifier
         windowsPaths: _windowsPaths,
         process: process,
         requestTimeout: requestTimeout,
-        onDiagnostics: (uri, diagnostics) =>
-            _publish(server, started, uri, diagnostics),
+        onDiagnostics: (uri, diagnostics, version) =>
+            _publish(server, started, uri, diagnostics, version: version),
         onChanged: () => _clientChanged(server, started),
         onProgress: () {
           if (identical(server.client, started) && !_disposed) {
@@ -635,6 +667,7 @@ class LspManager extends ChangeNotifier
         ..message = null;
       for (final doc in server.documents) {
         started.didOpen(doc.uri, doc.languageId, doc.version, doc.text);
+        _revalidateOpened(server, doc, started);
       }
       _updateWatching();
       _notify();
@@ -785,7 +818,10 @@ class LspManager extends ChangeNotifier
         ..generation += 1
         ..starting = null
         ..client = null
+        ..ready = false
         ..state = LanguageServerState.idle;
+      server.revalidateTimer?.cancel();
+      server.revalidateTimer = null;
       _clearDiagnostics(server);
       if (client != null) {
         unawaited(client.shutdown(timeout: shutdownTimeout));
@@ -813,7 +849,10 @@ class LspManager extends ChangeNotifier
       ..runtimeError = null
       ..runtimeSeverity = null
       ..projectErrors.clear()
-      ..notified.clear();
+      ..notified.clear()
+      ..ready = false;
+    server.revalidateTimer?.cancel();
+    server.revalidateTimer = null;
     _updateWatching();
     if (_shutDown) return;
     if (!crashed) {
@@ -1043,6 +1082,7 @@ class LspManager extends ChangeNotifier
     }
     _documents.clear();
     _diagnostics.clear();
+    _diagnosticVersions.clear();
     _notify();
     await Future.wait(stopping);
   }
@@ -1108,6 +1148,8 @@ class LspManager extends ChangeNotifier
           server.statusProgress = null;
           _progressChanges.value++;
         }
+        server.ready = true;
+        _scheduleRevalidate(server);
       case 'Error':
         final text = message.isNotEmpty ? message : 'Language server error';
         final progressChanged = server.statusProgress != null;
@@ -1148,22 +1190,66 @@ class LspManager extends ChangeNotifier
     _Server server,
     LspClient client,
     String uri,
-    List<LspDiagnostic> diagnostics,
-  ) {
+    List<LspDiagnostic> diagnostics, {
+    int? version,
+  }) {
     if (!identical(server.client, client) ||
         !server.definition.provides(LspFeature.diagnostics)) {
       return;
     }
     final path = _pathOf(uri) ?? uri;
+    // A report on an older version of the text than the one held is a late
+    // answer from before an edit: it would bring back what that edit fixed.
+    final held = _diagnosticVersions[path]?[server];
+    if (version != null && held != null && version < held) return;
+    if (version != null) (_diagnosticVersions[path] ??= {})[server] = version;
     if (diagnostics.isEmpty) {
       final byServer = _diagnostics[path];
       if (byServer == null || byServer.remove(server) == null) return;
       if (byServer.isEmpty) _diagnostics.remove(path);
+      _diagnosticVersions[path]?.remove(server);
+      if (_diagnosticVersions[path]?.isEmpty ?? false) {
+        _diagnosticVersions.remove(path);
+      }
     } else {
       (_diagnostics[path] ??= {})[server] = diagnostics;
+      _scheduleRevalidate(server);
     }
     _publishProjectError(server, client, path, diagnostics);
     _notify();
+  }
+
+  /// Asks the server to rebuild the whole workspace once it is ready, when it
+  /// holds errors: it only reports on the files it built, so an error from an
+  /// earlier run (the import, before annotation processing settles) would
+  /// otherwise stay until its file is saved. One rebuild a run, and only with
+  /// something to re-check.
+  void _scheduleRevalidate(_Server server) {
+    if (_shutDown || _disposed || !server.ready) return;
+    if (server.revalidated == server.generation) return;
+    if (server.revalidateTimer != null) return;
+    final generation = server.generation;
+    server.revalidateTimer = Timer(
+      const Duration(milliseconds: 400),
+      () {
+        server.revalidateTimer = null;
+        if (_shutDown || _disposed) return;
+        if (generation != server.generation) return;
+        if (server.revalidated == generation) return;
+        final client = server.client;
+        if (client == null || !client.isInitialized) return;
+        if (!client.commands.contains('java.workspace.compile')) return;
+        if (!_diagnostics.values.any((by) => by.containsKey(server))) return;
+        server.revalidated = generation;
+        client.recordLog('[build] re-checking diagnostics with a full build');
+        unawaited(
+          _ask(client, 'workspace/executeCommand', {
+            'command': 'java.workspace.compile',
+            'arguments': [true],
+          }),
+        );
+      },
+    );
   }
 
   /// A failed Maven/Gradle model is often a build-file diagnostic rather
@@ -1213,6 +1299,10 @@ class LspManager extends ChangeNotifier
     var changed = false;
     _diagnostics.removeWhere((_, byServer) {
       changed |= byServer.remove(server) != null;
+      return byServer.isEmpty;
+    });
+    _diagnosticVersions.removeWhere((_, byServer) {
+      byServer.remove(server);
       return byServer.isEmpty;
     });
     if (changed) _notify();

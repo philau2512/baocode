@@ -122,8 +122,13 @@ class LspClient {
   final LspProcess process;
   final Duration requestTimeout;
 
-  /// `textDocument/publishDiagnostics`, by document URI.
-  final void Function(String uri, List<LspDiagnostic> diagnostics)?
+  /// `textDocument/publishDiagnostics`, by document URI, with the version it
+  /// reports on when the server sends one.
+  final void Function(
+    String uri,
+    List<LspDiagnostic> diagnostics,
+    int? version,
+  )?
   onDiagnostics;
 
   /// Its state or capabilities changed.
@@ -758,9 +763,10 @@ class LspClient {
         final map = _asMap(params);
         final uri = map?['uri'];
         if (uri is! String) return;
+        final version = map?['version'];
         onDiagnostics?.call(uri, [
           for (final d in _maps(map?['diagnostics'])) LspDiagnostic.fromJson(d),
-        ]);
+        ], version is int ? version : null);
       });
     for (final refresh in const [
       'workspace/semanticTokens/refresh',
