@@ -931,8 +931,6 @@ class ChatComposerState extends State<ChatComposer>
   void _handleEditorChanged() => _lag.time('edit', _editorChanged);
 
   void _editorChanged() {
-    // The placeholder of a drag coming and going: not the user's edit.
-    if (_ghosting) return;
     if (_padTrailingTokens()) return; // Re-entered with the fixed text.
     _images = _referredImages();
     _lag.time('draft', _saveDraft);
@@ -1347,38 +1345,31 @@ class ChatComposerState extends State<ChatComposer>
   // --- Drag and drop -----------------------------------------------------
   //
   // Files dragged over the composer, from other apps (see [FileDrops]) or
-  // from the IDE ([FileDragData]), show where they would go: their tags,
-  // faint, in the text at the pointer, the text making room for them. Let
-  // go, the tags take their place.
+  // from the IDE ([FileDragData]), go in where they are let go: the text
+  // under the pointer. Nothing is put in the text while they are dragged
+  // (it would push the text about, and the offset under the pointer with
+  // it).
 
-  /// Where the placeholder is in the text, while a drag is over it.
-  int? _ghostAt;
-
-  /// The placeholder and the space after it, as they are in the text.
-  String _ghost = '';
-
-  /// What the placeholder shows.
-  List<ComposerFile> _ghostFiles = const [];
-
-  /// The placeholder is being put in or taken out: no edit of the user's
-  /// (see [_handleEditorChanged]), and nothing to undo.
-  bool _ghosting = false;
+  /// Whether a drag is over the composer, which its border shows.
+  bool _dragOver = false;
 
   /// Where in the text [position] (the window's) would put what is let go
-  /// there: an offset in the text without the placeholder. Below or
-  /// beside the text (the toolbar, the pictures), its end.
+  /// there: the offset under the pointer. Below or beside the text (the
+  /// toolbar, the pictures), its end.
   int _dropOffset(Offset position) {
-    final end = _controller.length - (_ghostAt == null ? 0 : _ghost.length);
+    final end = _controller.length;
     final editor = _editorKey.currentState;
     final area = editor?.viewportRect;
     if (editor == null || area == null || !area.contains(position)) {
       return end;
     }
-    var offset = editor.offsetAt(position) ?? end;
-    if (_ghostAt case final ghost? when offset > ghost) {
-      offset = math.max(ghost, offset - _ghost.length);
-    }
-    return offset.clamp(0, end);
+    return (editor.offsetAt(position) ?? end).clamp(0, end);
+  }
+
+  /// The border of a drag over the composer, or of none.
+  void _setDragOver(bool over) {
+    if (!mounted || _dragOver == over) return;
+    setState(() => _dragOver = over);
   }
 
   /// Stashes dragged from their page, let go at [position]: their tags
@@ -1401,58 +1392,12 @@ class ChatComposerState extends State<ChatComposer>
     _focusNode.requestFocus();
   }
 
-  void _showGhost(Offset position, List<ComposerFile> files) {
-    if (!mounted) return;
-    final at = _dropOffset(position);
-    if (at == _ghostAt && listEquals(files, _ghostFiles)) return;
-    final shown = _ghostAt != null;
-    _editGhost(() {
-      _removeGhost();
-      final ghost = '${ComposerGhostEmbed.of(files).atom} ';
-      _controller.replaceUnrecorded(at, at, ghost);
-      _ghostAt = at;
-      _ghost = ghost;
-      _ghostFiles = files;
-    });
-    // The border shows it.
-    if (!shown) setState(() {});
-  }
-
-  void _hideGhost() {
-    if (!mounted || _ghostAt == null) return;
-    _editGhost(_removeGhost);
-    setState(() {});
-  }
-
-  void _removeGhost() {
-    final at = _ghostAt;
-    if (at == null) return;
-    final length = _ghost.length;
-    _ghostAt = null;
-    _ghost = '';
-    _ghostFiles = const [];
-    _controller.replaceUnrecorded(at, at + length, '');
-  }
-
-  void _editGhost(VoidCallback edit) {
-    _ghosting = true;
-    try {
-      edit();
-    } finally {
-      _ghosting = false;
-    }
-  }
+  @override
+  void fileDragOver(Offset position, List<ComposerFile> files) =>
+      _setDragOver(true);
 
   @override
-  void fileDragOver(Offset position, List<ComposerFile> files) => _showGhost(
-    position,
-    // Files an app is still to write (a mail's attachment) have no names
-    // yet.
-    files.isEmpty ? const [ComposerFile('…')] : files,
-  );
-
-  @override
-  void fileDragLeave() => _hideGhost();
+  void fileDragLeave() => _setDragOver(false);
 
   /// From another app: this machine's files.
   @override
@@ -1467,8 +1412,9 @@ class ChatComposerState extends State<ChatComposer>
     required bool here,
   }) {
     if (!mounted) return;
-    final at = _ghostAt ?? _dropOffset(position);
-    _hideGhost();
+    // Where the pointer let go, as the text is: a drag put nothing in it.
+    final at = _dropOffset(position);
+    _setDragOver(false);
     unawaited(insertFiles(files, at: at, here: here));
   }
 
@@ -1769,12 +1715,12 @@ class ChatComposerState extends State<ChatComposer>
               _dropStashes(details.offset, details.data.references),
           builder: (context, stashes, _) => DragTarget<FileDragData>(
             onWillAcceptWithDetails: (details) => details.data.files.isNotEmpty,
-            onMove: (details) => _showGhost(details.offset, details.data.files),
-            onLeave: (_) => _hideGhost(),
+            onMove: (_) => _setDragOver(true),
+            onLeave: (_) => _setDragOver(false),
             onAcceptWithDetails: (details) =>
                 _dropFiles(details.offset, details.data.files, here: false),
             builder: (context, candidates, rejected) => _buildBox(
-              focused: focused || _ghostAt != null || stashes.isNotEmpty,
+              focused: focused || _dragOver || stashes.isNotEmpty,
             ),
           ),
         ),
@@ -1827,7 +1773,7 @@ class ChatComposerState extends State<ChatComposer>
       widget.contextPanelOpen,
       widget.onToggleContextPanel,
       _focusNode.hasFocus,
-      _ghostAt != null,
+      _dragOver,
       _shownBuilt,
       _editor,
       _polishing,

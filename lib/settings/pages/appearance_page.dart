@@ -381,6 +381,27 @@ class AppearanceSettingsPage extends StatelessWidget {
     _keep(CodeFont.uiScaleSettingKey, CodeFont.uiScaleSetting(percent));
   }
 
+  void _selectUiFontFamily(String? family) {
+    CodeFont.uiFontFamily.value = family;
+    _keep(CodeFont.uiFontSettingKey, CodeFont.uiFontFamilySetting(family));
+  }
+
+  void _selectChatFontSize(double size) {
+    CodeFont.chatFontSize.value = size;
+    _keep(CodeFont.chatFontSizeSettingKey, CodeFont.chatFontSizeSetting(size));
+  }
+
+  void _selectExplorerSize(double? size) {
+    CodeFont.explorerSize.value = size;
+    _keep(CodeFont.explorerSizeSettingKey, CodeFont.explorerSizeSetting(size));
+  }
+
+  /// The step nearest the chat's size, where a custom size starts.
+  static double _followedExplorerSize() {
+    final steps = CodeFont.explorerFontSizeSteps;
+    return steps[_nearest(steps, CodeFont.chatFontSize.value)];
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -404,6 +425,9 @@ class AppearanceSettingsPage extends StatelessWidget {
         CodeFont.size,
         CodeFont.ligatures,
         CodeFont.uiScale,
+        CodeFont.uiFontFamily,
+        CodeFont.chatFontSize,
+        CodeFont.explorerSize,
         CodeFont.terminalSize,
         EditorWordWrap.on,
         EditorMinimap.on,
@@ -435,6 +459,26 @@ class AppearanceSettingsPage extends StatelessWidget {
         final sizeShown = '${CodeFont.size.value.round()}';
         final uiScaleStep = CodeFont.uiScale.value - CodeFont.minUiScale;
         final uiScaleShown = '${CodeFont.uiScale.value}';
+        final uiFontFamily = CodeFont.uiFontFamily.value;
+        final uiFontShown =
+            uiFontFamily ?? l10n.appearanceSettingsUiFontDefault;
+        final chatFontStep = _nearest(
+          CodeFont.chatFontSizeSteps,
+          CodeFont.chatFontSize.value,
+        );
+        final chatFontValue = CodeFont.chatFontSizeSteps[chatFontStep];
+        final chatFontShown = chatFontValue == chatFontValue.roundToDouble()
+            ? '${chatFontValue.round()}'
+            : '$chatFontValue';
+        final explorerSize = CodeFont.explorerSize.value;
+        final explorerShown = explorerSize == null
+            ? l10n.appearanceSettingsExplorerSizeFollow
+            : l10n.appearanceSettingsExplorerSizeCustom;
+        final explorerValue = explorerSize ?? CodeFont.chatFontSize.value;
+        final explorerValueShown =
+            explorerValue == explorerValue.roundToDouble()
+            ? '${explorerValue.round()}'
+            : '$explorerValue';
         final terminalSize = CodeFont.terminalSize.value;
         final terminalSizeShown = terminalSize == null
             ? l10n.appearanceSettingsTerminalSizeFollow
@@ -769,6 +813,92 @@ class AppearanceSettingsPage extends StatelessWidget {
                         _selectUiScale(CodeFont.minUiScale + step),
                   ),
                 ),
+                SettingsRow(
+                  label: l10n.appearanceSettingsUiFont,
+                  description: l10n.appearanceSettingsUiFontDescription,
+                  trailing: SettingsDropdown(
+                    current: uiFontShown,
+                    width: 220,
+                    semanticLabel: l10n.appearanceSettingsUiFontLabel(
+                      uiFontShown,
+                    ),
+                    entries: () => ideMenuGroups([
+                      [
+                        IdeMenuAction(
+                          l10n.appearanceSettingsUiFontDefault,
+                          checked: uiFontFamily == null,
+                          onSelected: () => _selectUiFontFamily(null),
+                        ),
+                        for (final name in CodeFont.uiFontPresets)
+                          IdeMenuAction(
+                            name,
+                            checked: uiFontFamily == name,
+                            onSelected: () => _selectUiFontFamily(name),
+                          ),
+                      ],
+                    ]),
+                  ),
+                ),
+                SettingsRow(
+                  label: l10n.appearanceSettingsChatFontSize,
+                  description: l10n.appearanceSettingsChatFontSizeDescription,
+                  trailing: SettingsSlider(
+                    step: chatFontStep,
+                    count: CodeFont.chatFontSizeSteps.length,
+                    label: chatFontShown,
+                    semanticLabel: l10n.appearanceSettingsChatFontSizeLabel(
+                      chatFontShown,
+                    ),
+                    onChanged: (step) =>
+                        _selectChatFontSize(CodeFont.chatFontSizeSteps[step]),
+                  ),
+                ),
+                SettingsRow(
+                  label: l10n.appearanceSettingsExplorerSize,
+                  description: l10n.appearanceSettingsExplorerSizeDescription,
+                  trailing: SettingsDropdown(
+                    current: explorerShown,
+                    width: 220,
+                    semanticLabel: l10n.appearanceSettingsExplorerSizeLabel(
+                      explorerShown,
+                    ),
+                    entries: () => ideMenuGroups([
+                      [
+                        IdeMenuAction(
+                          l10n.appearanceSettingsExplorerSizeFollow,
+                          checked: explorerSize == null,
+                          onSelected: () => _selectExplorerSize(null),
+                        ),
+                        IdeMenuAction(
+                          l10n.appearanceSettingsExplorerSizeCustom,
+                          checked: explorerSize != null,
+                          onSelected: () {
+                            if (explorerSize != null) return;
+                            _selectExplorerSize(_followedExplorerSize());
+                          },
+                        ),
+                      ],
+                    ]),
+                  ),
+                ),
+                if (explorerSize != null)
+                  SettingsRow(
+                    label: l10n.appearanceSettingsExplorerSizeValue,
+                    trailing: SettingsSlider(
+                      step: _nearest(
+                        CodeFont.explorerFontSizeSteps,
+                        explorerValue,
+                      ),
+                      count: CodeFont.explorerFontSizeSteps.length,
+                      label: explorerValueShown,
+                      semanticLabel: l10n.appearanceSettingsExplorerSizeLabel(
+                        explorerValueShown,
+                      ),
+                      onChanged: (step) => _selectExplorerSize(
+                        CodeFont.explorerFontSizeSteps[step],
+                      ),
+                    ),
+                  ),
                 SettingsRow(
                   label: l10n.appearanceSettingsTerminalSize,
                   description: l10n.appearanceSettingsTerminalSizeDescription,

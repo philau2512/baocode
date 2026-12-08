@@ -380,8 +380,8 @@ void main() {
     expect(_content(tester), '<1> {@notes.md}');
   }, variant: _macOS);
 
-  testWidgets('files dragged in from another app show where they would go, '
-      'faint, and go there let go', (tester) async {
+  testWidgets('files dragged in from another app change nothing until let go, '
+      'and go in under the pointer', (tester) async {
     await _pump(tester);
     _type(tester, 'hello world');
     await tester.pump();
@@ -395,38 +395,43 @@ void main() {
       {'path': '$_root/lib/main.dart', 'directory': false},
     ];
 
+    // Dragged over the text: nothing of the drag is in it.
     expect(await _drag(tester, 'dragUpdate', start, files), isTrue);
-    expect(_content(tester), startsWith('{ghost'));
-    expect(_content(tester), endsWith(' hello world'));
-    // The ghost shows the name.
-    expect(find.text('main.dart'), findsOneWidget);
+    expect(_content(tester), 'hello world');
 
     // Off the composer: nothing would take them.
     expect(await _drag(tester, 'dragUpdate', const Offset(400, 5)), isFalse);
     expect(_content(tester), 'hello world');
 
-    // Over the toolbar: at the end.
+    // Apart from the typing (the history joins edits within 400 ms).
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 450)),
+    );
+    expect(await _drag(tester, 'drop', start, files), isTrue);
+    await tester.pump();
+    // Where the pointer let go: before the text.
+    expect(_content(tester), '{@lib/main.dart} hello world');
+
+    // The drop is one step to undo.
+    final controller = _controller(tester);
+    controller.undo();
+    await tester.pump();
+    expect(_content(tester), 'hello world');
+
+    // Over the toolbar: the end of the text.
     final toolbar =
         tester.getBottomRight(find.byType(ChatComposer)) - const Offset(80, 8);
     expect(await _drag(tester, 'dragUpdate', toolbar), isTrue);
-    expect(_content(tester), startsWith('hello world{ghost'));
-
-    // Apart from the typing (the history joins edits within 400 ms).
+    expect(_content(tester), 'hello world');
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 450)),
     );
     expect(await _drag(tester, 'drop', toolbar, files), isTrue);
     await tester.pump();
     expect(_content(tester), 'hello world {@lib/main.dart}');
-
-    // The placeholder left nothing to undo; the drop is one step.
-    final controller = _controller(tester);
-    controller.undo();
-    await tester.pump();
-    expect(_content(tester), 'hello world');
   }, variant: _macOS);
 
-  testWidgets('a drag that leaves the window takes its placeholder along', (
+  testWidgets('a drag that leaves the window leaves the text as it was', (
     tester,
   ) async {
     await _pump(tester);
@@ -434,7 +439,7 @@ void main() {
     await _drag(tester, 'dragUpdate', at, [
       {'path': '/tmp/a.txt', 'directory': false},
     ]);
-    expect(_hasGhost(tester), isTrue);
+    expect(_content(tester), isEmpty);
     await _drag(tester, 'dragExit', Offset.zero);
     expect(_content(tester), isEmpty);
     expect(_controller(tester).canUndo, isFalse);
@@ -462,7 +467,7 @@ void main() {
     await tester.pump();
     await drag.moveTo(composer);
     await tester.pump();
-    expect(_hasGhost(tester), isTrue);
+    expect(_hasGhost(tester), isFalse);
     await drag.up();
     await tester.pump();
     expect(_content(tester), '{@lib/chat/}');

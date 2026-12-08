@@ -21,6 +21,8 @@ void main() {
     CodeFont.size.value = CodeFont.defaultSize;
     CodeFont.ligatures.value = true;
     CodeFont.uiScale.value = CodeFont.defaultUiScale;
+    CodeFont.uiFontFamily.value = null;
+    CodeFont.chatFontSize.value = CodeFont.defaultChatFontSize;
     CodeFont.terminalSize.value = null;
     UserMessageStyle.current.value = UserMessageStyle.sticky;
     ReplyScroll.current.value = ReplyScroll.follow;
@@ -389,6 +391,55 @@ void main() {
       await leave(tester);
     },
   );
+
+  testWidgets('interface font preset is kept in settings.json; Default '
+      'removes it', (tester) async {
+    final settings = await pumpPage(tester);
+    final dropdown = find.byType(SettingsDropdown).at(8);
+    Future<void> choose(String label) async {
+      await tester.ensureVisible(dropdown);
+      await tester.pump();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Inter');
+    expect(CodeFont.uiFontFamily.value, 'Inter');
+    expect(settings.written[CodeFont.uiFontSettingKey], 'Inter');
+
+    await choose('Default');
+    expect(CodeFont.uiFontFamily.value, isNull);
+    expect(settings.written[CodeFont.uiFontSettingKey], isNull);
+    await leave(tester);
+  });
+
+  testWidgets('chat font size slider updates settings.json; default removes it',
+      (tester) async {
+    final settings = await pumpPage(tester);
+    final slider = find.byWidgetPredicate(
+      (widget) =>
+          widget is SettingsSlider &&
+          widget.semanticLabel.startsWith('Chat font size'),
+    );
+    await tester.ensureVisible(slider);
+    await tester.pump();
+
+    final widget = tester.widget<SettingsSlider>(slider);
+    widget.onChanged(CodeFont.chatFontSizeSteps.indexOf(15));
+    await tester.pump();
+    expect(CodeFont.chatFontSize.value, 15);
+    expect(settings.written[CodeFont.chatFontSizeSettingKey], 15);
+
+    widget.onChanged(
+      CodeFont.chatFontSizeSteps.indexOf(CodeFont.defaultChatFontSize),
+    );
+    await tester.pump();
+    expect(CodeFont.chatFontSize.value, CodeFont.defaultChatFontSize);
+    expect(settings.written[CodeFont.chatFontSizeSettingKey], isNull);
+    await leave(tester);
+  });
 }
 
 /// Leaves the page, then lets the editor's highlighting finish: its

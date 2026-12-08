@@ -125,6 +125,7 @@ flutter:
     - assets/material_icons/
     - assets/material_icons/icons/
     - assets/codicons/LICENSE
+    - assets/fonts/inter/LICENSE.txt
     # Icons of the chat's own, not in Material's or the codicons (each says
     # where it is from).
     - assets/icons/
@@ -153,6 +154,22 @@ flutter:
     - family: codicon
       fonts:
         - asset: assets/codicons/codicon.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/inter/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/inter/Inter-Italic.ttf
+          weight: 400
+          style: italic
+        - asset: assets/fonts/inter/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/inter/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/inter/Inter-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/inter/Inter-BoldItalic.ttf
+          weight: 700
+          style: italic
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

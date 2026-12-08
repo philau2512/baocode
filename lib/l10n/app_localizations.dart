@@ -13821,6 +13821,84 @@ abstract class AppLocalizations {
   /// **'Interface size: {percent}%'**
   String appearanceSettingsUiScaleLabel(String percent);
 
+  /// No description provided for @appearanceSettingsUiFont.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface Font'**
+  String get appearanceSettingsUiFont;
+
+  /// No description provided for @appearanceSettingsUiFontDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The font the interface and chat text are drawn in. Default uses the system font, or pick a preset installed on this machine.'**
+  String get appearanceSettingsUiFontDescription;
+
+  /// No description provided for @appearanceSettingsUiFontDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get appearanceSettingsUiFontDefault;
+
+  /// No description provided for @appearanceSettingsUiFontLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface font: {font}'**
+  String appearanceSettingsUiFontLabel(String font);
+
+  /// No description provided for @appearanceSettingsChatFontSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat Font Size'**
+  String get appearanceSettingsChatFontSize;
+
+  /// No description provided for @appearanceSettingsChatFontSizeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The font size of messages and replies in the conversation, scaled with the interface size.'**
+  String get appearanceSettingsChatFontSizeDescription;
+
+  /// No description provided for @appearanceSettingsChatFontSizeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat font size: {size}'**
+  String appearanceSettingsChatFontSizeLabel(String size);
+
+  /// No description provided for @appearanceSettingsExplorerSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Explorer Font Size'**
+  String get appearanceSettingsExplorerSize;
+
+  /// No description provided for @appearanceSettingsExplorerSizeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The font size of file and folder names in the explorer. By default it follows the chat font size; it can be set on its own.'**
+  String get appearanceSettingsExplorerSizeDescription;
+
+  /// No description provided for @appearanceSettingsExplorerSizeFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow Chat Font Size'**
+  String get appearanceSettingsExplorerSizeFollow;
+
+  /// No description provided for @appearanceSettingsExplorerSizeCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get appearanceSettingsExplorerSizeCustom;
+
+  /// No description provided for @appearanceSettingsExplorerSizeValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Size'**
+  String get appearanceSettingsExplorerSizeValue;
+
+  /// No description provided for @appearanceSettingsExplorerSizeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Explorer font size: {size}'**
+  String appearanceSettingsExplorerSizeLabel(String size);
+
   /// No description provided for @appearanceSettingsTerminalSize.
   ///
   /// In en, this message translates to:

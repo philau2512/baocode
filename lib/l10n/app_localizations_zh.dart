@@ -8069,6 +8069,54 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get appearanceSettingsUiFont => '界面字体';
+
+  @override
+  String get appearanceSettingsUiFontDescription =>
+      '界面与对话正文使用的字体。默认为系统字体，也可以选择本机已安装的预设字体。';
+
+  @override
+  String get appearanceSettingsUiFontDefault => '默认';
+
+  @override
+  String appearanceSettingsUiFontLabel(String font) {
+    return '界面字体：$font';
+  }
+
+  @override
+  String get appearanceSettingsChatFontSize => '对话字号';
+
+  @override
+  String get appearanceSettingsChatFontSizeDescription =>
+      '对话消息与回复正文的字号，随界面大小等比缩放。';
+
+  @override
+  String appearanceSettingsChatFontSizeLabel(String size) {
+    return '对话字号：$size';
+  }
+
+  @override
+  String get appearanceSettingsExplorerSize => '文件资源管理器字号';
+
+  @override
+  String get appearanceSettingsExplorerSizeDescription =>
+      '文件资源管理器中文件与文件夹名称的字号。默认跟随对话字号，也可单独设定。';
+
+  @override
+  String get appearanceSettingsExplorerSizeFollow => '跟随对话字号';
+
+  @override
+  String get appearanceSettingsExplorerSizeCustom => '自定义';
+
+  @override
+  String get appearanceSettingsExplorerSizeValue => '自定义字号';
+
+  @override
+  String appearanceSettingsExplorerSizeLabel(String size) {
+    return '文件资源管理器字号：$size';
+  }
+
+  @override
   String get appearanceSettingsTerminalSize => '终端字号';
 
   @override

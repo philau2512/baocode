@@ -5995,6 +5995,40 @@
       }
     }
   },
+  "appearanceSettingsUiFont": "Interface Font",
+  "appearanceSettingsUiFontDescription": "The font the interface and chat text are drawn in. Default uses the system font, or pick a preset installed on this machine.",
+  "appearanceSettingsUiFontDefault": "Default",
+  "appearanceSettingsUiFontLabel": "Interface font: {font}",
+  "@appearanceSettingsUiFontLabel": {
+    "placeholders": {
+      "font": {
+        "type": "String"
+      }
+    }
+  },
+  "appearanceSettingsChatFontSize": "Chat Font Size",
+  "appearanceSettingsChatFontSizeDescription": "The font size of messages and replies in the conversation, scaled with the interface size.",
+  "appearanceSettingsChatFontSizeLabel": "Chat font size: {size}",
+  "@appearanceSettingsChatFontSizeLabel": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "appearanceSettingsExplorerSize": "Explorer Font Size",
+  "appearanceSettingsExplorerSizeDescription": "The font size of file and folder names in the explorer. By default it follows the chat font size; it can be set on its own.",
+  "appearanceSettingsExplorerSizeFollow": "Follow Chat Font Size",
+  "appearanceSettingsExplorerSizeCustom": "Custom",
+  "appearanceSettingsExplorerSizeValue": "Custom Size",
+  "appearanceSettingsExplorerSizeLabel": "Explorer font size: {size}",
+  "@appearanceSettingsExplorerSizeLabel": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "appearanceSettingsTerminalSize": "Terminal Font Size",
   "appearanceSettingsTerminalSizeDescription": "The size of terminal text. By default it follows the interface size; it can be set on its own.",
   "appearanceSettingsTerminalSizeFollow": "Follow Interface Size",

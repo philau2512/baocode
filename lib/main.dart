@@ -956,6 +956,8 @@ class _BaoCodeAppState extends State<BaoCodeApp>
     LinuxCodeFonts.resolved,
     CodeFont.size,
     CodeFont.ligatures,
+    CodeFont.uiFontFamily,
+    CodeFont.chatFontSize,
     WindowBlur.enabled,
   ]);
 

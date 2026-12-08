@@ -8549,6 +8549,54 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get appearanceSettingsUiFont => 'Interface Font';
+
+  @override
+  String get appearanceSettingsUiFontDescription =>
+      'The font the interface and chat text are drawn in. Default uses the system font, or pick a preset installed on this machine.';
+
+  @override
+  String get appearanceSettingsUiFontDefault => 'Default';
+
+  @override
+  String appearanceSettingsUiFontLabel(String font) {
+    return 'Interface font: $font';
+  }
+
+  @override
+  String get appearanceSettingsChatFontSize => 'Chat Font Size';
+
+  @override
+  String get appearanceSettingsChatFontSizeDescription =>
+      'The font size of messages and replies in the conversation, scaled with the interface size.';
+
+  @override
+  String appearanceSettingsChatFontSizeLabel(String size) {
+    return 'Chat font size: $size';
+  }
+
+  @override
+  String get appearanceSettingsExplorerSize => 'Explorer Font Size';
+
+  @override
+  String get appearanceSettingsExplorerSizeDescription =>
+      'The font size of file and folder names in the explorer. By default it follows the chat font size; it can be set on its own.';
+
+  @override
+  String get appearanceSettingsExplorerSizeFollow => 'Follow Chat Font Size';
+
+  @override
+  String get appearanceSettingsExplorerSizeCustom => 'Custom';
+
+  @override
+  String get appearanceSettingsExplorerSizeValue => 'Custom Size';
+
+  @override
+  String appearanceSettingsExplorerSizeLabel(String size) {
+    return 'Explorer font size: $size';
+  }
+
+  @override
   String get appearanceSettingsTerminalSize => 'Terminal Font Size';
 
   @override

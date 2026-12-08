@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../ide/ide_hover.dart';
 import '../../ide/ide_quick_input.dart' show IdeKeycap;
 import '../../theme/app_theme.dart';
+import '../../theme/code_font.dart';
 import '../../theme/codicons.dart';
 import '../../theme/material_file_icons.dart';
 import '../../theme/pixel_snapped_text_scaler.dart';
@@ -44,12 +45,16 @@ class MarkdownView extends StatefulWidget {
   /// [baseStyle] when null.
   final TextStyle? style;
 
-  static TextStyle get baseStyle =>
-      TextStyle(color: AppColors.text, fontSize: 13.5, height: 1.6);
+  static TextStyle get baseStyle => TextStyle(
+    color: AppColors.text.withValues(alpha: AppColors.text.a * 0.88),
+    fontSize: CodeFont.chatFontSize.value,
+    height: 1.6,
+  );
 
   /// Inline code's, its background painted by [InlineCodeText].
-  static TextStyle get codeStyle =>
-      AppFonts.uiCodeStyle(12.5).copyWith(color: AppColors.inlineCode);
+  static TextStyle get codeStyle => AppFonts.uiCodeStyle(
+    CodeFont.chatFontSize.value - 1,
+  ).copyWith(color: AppColors.inlineCode);
 
   /// The block syntaxes of its own, before GFM's: code citations and TeX.
   static const blockSyntaxes = <md.BlockSyntax>[

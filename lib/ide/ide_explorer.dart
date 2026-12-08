@@ -24,6 +24,7 @@ import '../platform/local_paths.dart'
     if (dart.library.io) '../platform/local_paths_io.dart'
     as local;
 import '../theme/app_theme.dart' show AppColors;
+import '../theme/code_font.dart' show CodeFont;
 import '../theme/codicons.dart';
 import 'host_paths.dart';
 import 'ide_hover.dart';
@@ -2417,7 +2418,17 @@ class IdeExplorerState extends State<IdeExplorer>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    // The rows' text: the explorer's own size, or the chat's.
+    listenable: Listenable.merge([
+      CodeFont.explorerSize,
+      CodeFont.chatFontSize,
+    ]),
+    builder: (context, _) => _tree(context),
+  );
+
+  /// The tree, built anew as the rows' font size changes.
+  Widget _tree(BuildContext context) {
     final rows = _shownRows = _rowsWithEdit();
     final focused = _focusNode.hasFocus;
     final decorations = widget.git?.decorations;
@@ -2766,7 +2777,7 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
   Widget _buildLabel(Color foreground, Color? color, IdeGitDecoration? deco) {
     final row = widget.row;
     final baseStyle = TextStyle(
-      fontSize: 13,
+      fontSize: CodeFont.explorerFontSize,
       // A workspace folder's, bold as VS Code's roots.
       fontWeight: row.isRoot ? FontWeight.w600 : null,
       color: color ?? foreground,
@@ -2870,7 +2881,7 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: IdeListColors.errorForeground,
-                          fontSize: 12,
+                          fontSize: CodeFont.explorerFontSize - 1,
                         ),
                       ),
                     ),
@@ -2993,7 +3004,7 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
       return Text(
         letter,
         style: TextStyle(
-          fontSize: 13 * .9,
+          fontSize: CodeFont.explorerFontSize * .9,
           fontWeight: isColored ? FontWeight.w600 : FontWeight.w500,
           color: isColored
               ? color.withValues(alpha: .85)
@@ -3010,7 +3021,7 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
             Text(
               ', ',
               style: TextStyle(
-                fontSize: 13 * .9,
+                fontSize: CodeFont.explorerFontSize * .9,
                 color: foreground.withValues(alpha: .35),
                 fontWeight: FontWeight.normal,
               ),
@@ -3018,7 +3029,7 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
           Text(
             parts[i],
             style: TextStyle(
-              fontSize: 13 * .9,
+              fontSize: CodeFont.explorerFontSize * .9,
               color: _badgePartColor(
                 parts[i],
                 i,
@@ -3158,7 +3169,7 @@ class _ExplorerEditRowState extends State<_ExplorerEditRow> {
       }
     }
     final siblingStyle = TextStyle(
-      fontSize: 13,
+      fontSize: CodeFont.explorerFontSize,
       color: IdeListColors.foreground.withValues(alpha: 0.75),
     );
     return Padding(
@@ -3201,8 +3212,8 @@ class _ExplorerEditRowState extends State<_ExplorerEditRow> {
                 child: IdeInputBox(
                   controller: _controller,
                   focusNode: _focus,
-                  fontSize: 13,
-                  lineHeight: 18,
+                  fontSize: CodeFont.explorerFontSize,
+                  lineHeight: CodeFont.explorerFontSize + 5,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 4,
                     vertical: 1,
