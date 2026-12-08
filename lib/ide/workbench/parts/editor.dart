@@ -57,6 +57,10 @@ class EditorPart extends StatelessWidget {
         services.get<DebugViewService>(),
         services.get<ConfigurationService>(),
         KeybindingService.instance,
+        // The tabs' Git decorations (a change's color and letter).
+        ?options.workspace.git,
+        for (final (_, repository) in options.workspace.repositories)
+          repository,
       ]),
       builder: (context, _) => _area(context, services),
     );
@@ -104,6 +108,8 @@ class EditorPart extends StatelessWidget {
                 documents: workspace.documents,
                 active: pageShown ? null : active,
                 root: workspace.root,
+                decorationOf: (path) =>
+                    workspace.gitAt(path)?.decorations?.file(path),
                 onSelect: (doc) => unawaited(editors.select(doc)),
                 onClose: (doc) => unawaited(editors.close(doc)),
                 onAction: editors.tabAction,
