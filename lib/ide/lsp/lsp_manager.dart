@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../../platform/data_dir.dart';
 import '../host_paths.dart';
 import 'json_rpc.dart';
 import 'jdt_language_tools.dart';
@@ -39,6 +40,11 @@ class _Document {
 
   /// Remote root markers are still being read before servers can attach.
   final List<Future<void>> attaching = [];
+
+  /// A report on it since it opened has been answered with a save (see
+  /// LspManager._revalidateReported): once per open, as the reader's Ctrl+S
+  /// would be.
+  bool revalidated = false;
 
   Iterable<_Server> get servers => entries.map((e) => e.$2).nonNulls;
 
@@ -488,7 +494,37 @@ class LspManager extends ChangeNotifier
   /// the error or clears it.
   void _revalidateOpened(_Server server, _Document doc, LspClient client) {
     if (!(_diagnostics[doc.path]?.containsKey(server) ?? false)) return;
+    if (doc.revalidated) return;
+    doc.revalidated = true;
     client.didSave(doc.uri, doc.text);
+  }
+
+  /// JDT LS republishes what its index held when a file comes back into view
+  /// (opened again after a restart, or while its earlier answers still stand):
+  /// the text was not rebuilt, so the report can be the MapStruct error of a
+  /// run whose annotation processing settled later. Saving is what asks it to
+  /// check the text again, so answer here as Ctrl+S would — once per open.
+  void _revalidateReported(_Server server, LspClient client, String path) {
+    if (!client.commands.contains('java.workspace.compile')) return;
+    final doc = _documents[path];
+    if (doc == null || doc.virtualSource != null) return;
+    if (!server.documents.contains(doc) || doc.revalidated) return;
+    doc.revalidated = true;
+    client.didSave(doc.uri, doc.text);
+  }
+
+  /// A build finished ('Started'): what the server still reports for an open
+  /// document was not rebuilt by it. Save those as Ctrl+S does, so a stale
+  /// report is answered on the text as it is now.
+  void _revalidateHeld(_Server server) {
+    final client = server.client;
+    if (client == null || !client.isInitialized) return;
+    if (!client.commands.contains('java.workspace.compile')) return;
+    for (final doc in server.documents) {
+      if (doc.virtualSource != null) continue;
+      if (!(_diagnostics[doc.path]?.containsKey(server) ?? false)) continue;
+      client.didSave(doc.uri, doc.text);
+    }
   }
 
   @override
@@ -825,7 +861,14 @@ class LspManager extends ChangeNotifier
         LspLaunch(
           serverId: server.id,
           executable: executable,
-          arguments: server.definition.args,
+          arguments: [
+            ...server.definition.args,
+            ...jdtDataArguments(
+              server.definition,
+              server.root,
+              DataDirectory.current.path,
+            ),
+          ],
           workingDirectory: server.root,
           environment: server.definition.environment,
         ),
@@ -1187,6 +1230,38 @@ class LspManager extends ChangeNotifier
         _installs.remove(serverId);
       });
 
+  @override
+  Future<void> stop(String serverId) async {
+    if (_shutDown) return;
+    final target = serverId.split('#').first;
+    final stopping = <Future<void>>[];
+    for (final server in _servers.values) {
+      if (server.id.split('#').first != target) continue;
+      final client = server.client;
+      server
+        ..idleTimer?.cancel()
+        ..retryTimer?.cancel()
+        ..generation += 1
+        ..starting = null
+        ..client = null
+        ..crashes.clear()
+        ..retryAt = null
+        ..message = null
+        ..revalidated = null;
+      _clearDiagnostics(server);
+      if (server.state != LanguageServerState.installing) {
+        server.state = LanguageServerState.stopped;
+      }
+      if (client != null) {
+        stopping.add(
+          client.shutdown(timeout: shutdownTimeout).catchError((_) {}),
+        );
+      }
+    }
+    _notify();
+    await Future.wait(stopping);
+  }
+
   Future<void> _install(String serverId, String? path) async {
     final targets = [
       for (final server in _serversNamed(serverId, path))
@@ -1365,6 +1440,10 @@ class LspManager extends ChangeNotifier
           _progressChanges.value++;
         }
         server.ready = true;
+        // A build that just finished did not rebuild every file it reports
+        // on: the ones it still holds for open documents are saved here, as
+        // the reader's Ctrl+S would.
+        if (type == 'Started') _revalidateHeld(server);
         _scheduleRevalidate(server);
       case 'Error':
         final text = message.isNotEmpty ? message : 'Language server error';
@@ -1429,6 +1508,7 @@ class LspManager extends ChangeNotifier
       }
     } else {
       (_diagnostics[path] ??= {})[server] = diagnostics;
+      _revalidateReported(server, client, path);
       _scheduleRevalidate(server);
     }
     _publishProjectError(server, client, path, diagnostics);

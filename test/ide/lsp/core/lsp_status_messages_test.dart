@@ -667,4 +667,219 @@ void main() {
     await pumpMicrotasks();
     expect(saves('file:///workspace/src/Clean.java'), isEmpty);
   });
+
+  test('a report on a file just opened is saved once, so a stale error '
+      'clears without the reader saving', () async {
+    final process = _MockLspProcess(
+      capabilities: {
+        'textDocumentSync': {'save': true},
+        'executeCommandProvider': {
+          'commands': ['java.workspace.compile'],
+        },
+      },
+    );
+    final manager = LspManager(
+      '/workspace',
+      _StaticCatalog(const LspServerDefinition(id: 'jdtls', command: 'jdtls')),
+      _FoundProvider(),
+      paths: p.Context(style: p.Style.posix, current: '/workspace'),
+      pathExists: (path) => path == '/workspace/pom.xml',
+      startProcess: (_) async => process,
+      watchDirectory: (_) => const Stream.empty(),
+    );
+    addTearDown(manager.dispose);
+    const path = '/workspace/src/MenuMapper.java';
+    const uri = 'file:///workspace/src/MenuMapper.java';
+    manager.openDocument(path, 'public interface MenuMapper {}');
+    await pumpMicrotasks();
+
+    List<Object?> saves() => [
+      for (final message in process.received)
+        if (message['method'] == 'textDocument/didSave' &&
+            (message['params']! as Map)['textDocument']['uri'] == uri)
+          uri,
+    ];
+
+    // Nothing is held against it yet: opening saved nothing.
+    expect(saves(), isEmpty);
+
+    // The index's answer for the text it had before (MapStruct's error from
+    // a run whose annotation processing settled later) comes back with the
+    // open: it is answered with a save, as the reader's Ctrl+S would, once.
+    void publish(String message) =>
+        process.sendNotification('textDocument/publishDiagnostics', {
+          'uri': uri,
+          'diagnostics': [
+            {
+              'range': {
+                'start': {'line': 0, 'character': 0},
+                'end': {'line': 0, 'character': 6},
+              },
+              'message': message,
+              'severity': 1,
+            },
+          ],
+        });
+    publish('No implementation was created for MenuMapper');
+    await pumpMicrotasks();
+    expect(saves(), hasLength(1));
+
+    // Its answer to that save comes back still stale: no save again, or the
+    // two would go on answering each other.
+    publish('No implementation was created for MenuMapper');
+    await pumpMicrotasks();
+    expect(saves(), hasLength(1));
+  });
+
+  test('a finished build saves the open files the server still reports on',
+      () async {
+    final process = _MockLspProcess(
+      capabilities: {
+        'textDocumentSync': {'save': true},
+        'executeCommandProvider': {
+          'commands': ['java.workspace.compile'],
+        },
+      },
+    );
+    final manager = LspManager(
+      '/workspace',
+      _StaticCatalog(const LspServerDefinition(id: 'jdtls', command: 'jdtls')),
+      _FoundProvider(),
+      paths: p.Context(style: p.Style.posix, current: '/workspace'),
+      pathExists: (path) => path == '/workspace/pom.xml',
+      startProcess: (_) async => process,
+      watchDirectory: (_) => const Stream.empty(),
+    );
+    addTearDown(manager.dispose);
+    const stale = '/workspace/src/MenuMapper.java';
+    const clean = '/workspace/src/Clean.java';
+    manager.openDocument(stale, 'public interface MenuMapper {}');
+    manager.openDocument(clean, 'class Clean {}');
+    await pumpMicrotasks();
+
+    List<Object?> saves(String path) {
+      final uri = 'file://$path';
+      return [
+        for (final message in process.received)
+          if (message['method'] == 'textDocument/didSave' &&
+              (message['params']! as Map)['textDocument']['uri'] == uri)
+            uri,
+      ];
+    }
+
+    process.sendNotification('textDocument/publishDiagnostics', {
+      'uri': 'file:///workspace/src/MenuMapper.java',
+      'diagnostics': [
+        {
+          'range': {
+            'start': {'line': 0, 'character': 0},
+            'end': {'line': 0, 'character': 6},
+          },
+          'message': 'No implementation was created for MenuMapper',
+          'severity': 1,
+        },
+      ],
+    });
+    await pumpMicrotasks();
+    // Its open was answered already (the publish): one save.
+    expect(saves(stale), hasLength(1));
+
+    // The build finishes without having rebuilt it: saved again, as Ctrl+S.
+    process.sendNotification('language/status', {
+      'type': 'Started',
+      'message': 'Ready',
+    });
+    await pumpMicrotasks();
+    expect(saves(stale), hasLength(2));
+    expect(saves(clean), isEmpty, reason: 'nothing held against it');
+  });
+
+  test('servers that do not rebuild workspaces are not answered with saves',
+      () async {
+    final process = _MockLspProcess(
+      capabilities: {
+        'textDocumentSync': {'save': true},
+      },
+    );
+    final manager = LspManager(
+      '/workspace',
+      _StaticCatalog(
+        const LspServerDefinition(id: 'clangd', command: 'clangd'),
+      ),
+      _FoundProvider(),
+      paths: p.Context(style: p.Style.posix, current: '/workspace'),
+      pathExists: (path) => path == '/workspace/pom.xml',
+      startProcess: (_) async => process,
+      watchDirectory: (_) => const Stream.empty(),
+    );
+    addTearDown(manager.dispose);
+    const path = '/workspace/src/Main.java';
+    manager.openDocument(path, 'class Main {}');
+    await pumpMicrotasks();
+
+    process.sendNotification('textDocument/publishDiagnostics', {
+      'uri': 'file:///workspace/src/Main.java',
+      'diagnostics': [
+        {
+          'range': {
+            'start': {'line': 0, 'character': 0},
+            'end': {'line': 0, 'character': 4},
+          },
+          'message': 'expected expression',
+          'severity': 1,
+        },
+      ],
+    });
+    await pumpMicrotasks();
+    expect(
+      process.received.where((m) => m['method'] == 'textDocument/didSave'),
+      isEmpty,
+    );
+  });
+
+  test('stopping a server ends its process and clears what it reported',
+      () async {
+    final process = _MockLspProcess(
+      capabilities: {
+        'textDocumentSync': {'save': true},
+      },
+    );
+    final manager = LspManager(
+      '/workspace',
+      _StaticCatalog(const LspServerDefinition(id: 'jdtls', command: 'jdtls')),
+      _FoundProvider(),
+      paths: p.Context(style: p.Style.posix, current: '/workspace'),
+      pathExists: (path) => path == '/workspace/pom.xml',
+      startProcess: (_) async => process,
+      watchDirectory: (_) => const Stream.empty(),
+    );
+    addTearDown(manager.dispose);
+    const path = '/workspace/src/Main.java';
+    manager.openDocument(path, 'class Main {}');
+    await pumpMicrotasks();
+    expect(manager.statusFor(path).single.state, LanguageServerState.running);
+
+    process.sendNotification('textDocument/publishDiagnostics', {
+      'uri': 'file:///workspace/src/Main.java',
+      'diagnostics': [
+        {
+          'range': {
+            'start': {'line': 0, 'character': 0},
+            'end': {'line': 0, 'character': 4},
+          },
+          'message': 'expected expression',
+          'severity': 1,
+        },
+      ],
+    });
+    await pumpMicrotasks();
+    expect(manager.diagnosticsFor(path), hasLength(1));
+
+    // Uninstalling its files asks for this: Windows keeps them open while
+    // the process runs.
+    await manager.stop('jdtls');
+    expect(process.stopRequested, isTrue);
+    expect(manager.statusFor(path).single.state, LanguageServerState.stopped);
+    expect(manager.diagnosticsFor(path), isEmpty);
+  });
 }

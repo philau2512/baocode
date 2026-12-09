@@ -7,6 +7,7 @@ import 'package:baocode/extensions/gallery/extension_management_backend.dart';
 import 'package:baocode/extensions/gallery/open_vsx_client.dart';
 import 'package:baocode/extensions/ui/extension_detail.dart';
 import 'package:baocode/extensions/ui/extensions_model.dart';
+import 'package:baocode/extensions/ui/server_suggestions.dart';
 import 'package:baocode/extensions/vsix/target_platform.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,6 +168,85 @@ void main() {
     expect(find.textContaining('languages'), findsWidgets);
     expect(find.text('Activation Events'), findsOneWidget);
     expect(find.text('onLanguage:javascript'), findsOneWidget);
+  });
+
+  testWidgets('offers the language servers for its languages, and installs '
+      'one', (tester) async {
+    final http = _http();
+    final model = ExtensionsModel(
+      backend: FakeBackend(),
+      gallery: _client(http),
+    );
+    final asked = <Set<String>>[];
+    final installed = <String>[];
+    var serverInstalled = false;
+    await tester.pumpWidget(
+      _app(
+        ExtensionDetailPage(
+          model: model,
+          id: _prettier,
+          serversFor: (languageIds) async {
+            asked.add(languageIds);
+            return [
+              ExtensionServerSuggestion(
+                id: 'typescript-language-server',
+                languages: const ['javascript'],
+                installed: serverInstalled,
+                installable: !serverInstalled,
+              ),
+            ];
+          },
+          installServer: (id) async {
+            installed.add(id);
+            serverInstalled = true;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // The manifest's languages, which the fixture has.
+    expect(asked, [
+      {'javascript'},
+    ]);
+    expect(find.text('Language Servers'), findsOneWidget);
+    expect(find.text('typescript-language-server'), findsOneWidget);
+
+    // The header's Install first, the server's after it (its sidebar
+    // scrolled to, the section being below the fold).
+    expect(find.text('Install'), findsNWidgets(2));
+    final serverInstall = find.text('Install').last;
+    await tester.ensureVisible(serverInstall);
+    await tester.pumpAndSettle();
+    await tester.tap(serverInstall);
+    await tester.pumpAndSettle();
+    expect(installed, ['typescript-language-server']);
+    // Listed again, now saying it is installed.
+    expect(find.text('Installed'), findsOneWidget);
+    expect(find.text('Install'), findsOneWidget);
+  });
+
+  testWidgets('says when no language server serves its languages', (
+    tester,
+  ) async {
+    final http = _http();
+    final model = ExtensionsModel(
+      backend: FakeBackend(),
+      gallery: _client(http),
+    );
+    await tester.pumpWidget(
+      _app(
+        ExtensionDetailPage(
+          model: model,
+          id: _prettier,
+          serversFor: (languageIds) async => const [],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Language Servers'), findsOneWidget);
+    expect(find.textContaining('No language server'), findsOneWidget);
   });
 
   testWidgets('offers the versions and the pre-release channel', (

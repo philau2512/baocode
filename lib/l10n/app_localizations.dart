@@ -15048,7 +15048,7 @@ abstract class AppLocalizations {
   /// No description provided for @extsCapabilityFullDetail.
   ///
   /// In en, this message translates to:
-  /// **'Its color or file icon themes all apply.'**
+  /// **'Its themes, language grammars and file associations all apply.'**
   String get extsCapabilityFullDetail;
 
   /// No description provided for @extsCapabilityPartial.
@@ -15060,7 +15060,7 @@ abstract class AppLocalizations {
   /// No description provided for @extsCapabilityPartialDetail.
   ///
   /// In en, this message translates to:
-  /// **'Its themes apply; the rest of it does nothing in BaoCode.'**
+  /// **'Its themes, grammars and languages apply; the rest of it does nothing in BaoCode.'**
   String get extsCapabilityPartialDetail;
 
   /// No description provided for @extsEngineIncompatible.
@@ -15426,7 +15426,7 @@ abstract class AppLocalizations {
   /// No description provided for @extsCapabilityUnsupportedDetail.
   ///
   /// In en, this message translates to:
-  /// **'It has no color or file icon theme: BaoCode only uses themes from extensions.'**
+  /// **'It has no color theme, file icon theme or language grammar: BaoCode only uses those from extensions.'**
   String get extsCapabilityUnsupportedDetail;
 
   /// No description provided for @extsFindingCode.
@@ -15458,6 +15458,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Language Servers'**
   String get extsTabLanguageServers;
+
+  /// No description provided for @extsNoLanguageServer.
+  ///
+  /// In en, this message translates to:
+  /// **'No language server in BaoCode\'s catalog serves these languages yet: the extension\'s highlighting applies, its code does not run.'**
+  String get extsNoLanguageServer;
 
   /// No description provided for @sidebarAllHosts.
   ///

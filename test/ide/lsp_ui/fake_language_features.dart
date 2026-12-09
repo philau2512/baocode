@@ -23,6 +23,7 @@ class FakeLanguageFeatures extends ChangeNotifier implements LanguageFeatures {
   final List<(LspCommand, String?)> executed = [];
   final List<String> retried = [];
   final List<String> installed = [];
+  final List<String> stopped = [];
   final Map<String, List<LanguageServerStatus>> statuses = {};
 
   FutureOr<LspHover?> Function(String path, LspPosition position)? onHover;
@@ -291,6 +292,9 @@ class FakeLanguageFeatures extends ChangeNotifier implements LanguageFeatures {
     installed.add(serverId);
     await onInstall?.call(serverId);
   }
+
+  @override
+  Future<void> stop(String serverId) async => stopped.add(serverId);
 
   @override
   void dispose() {

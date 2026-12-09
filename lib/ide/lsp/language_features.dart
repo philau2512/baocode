@@ -135,6 +135,11 @@ abstract interface class LanguageFeatures implements Listenable {
 
   /// Installs the package a missing server needs, then starts it.
   Future<void> install(String serverId, {String? path});
+
+  /// Stops the servers named [serverId], and waits for them: a server about
+  /// to be uninstalled holds its files open while its process runs (Windows
+  /// does not delete those).
+  Future<void> stop(String serverId);
 }
 
 /// Read-only documents addressed by editor resource identity rather than file

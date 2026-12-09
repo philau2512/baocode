@@ -29,8 +29,10 @@ import '../monaco/vs/editor/common/services/languages_registry.dart';
 import '../monaco/vs/editor/common/tokens/contiguous_tokens_store.dart';
 import '../monaco/vs/editor/common/tokens/line_tokens.dart';
 import '../monaco/vs/workbench/services/text_mate/browser/text_mate_tokenization_feature_impl.dart';
+import '../monaco/vs/workbench/services/text_mate/common/tm_grammars.dart';
 import '../monaco/vs/workbench/services/text_mate/common/tm_scope_registry.dart';
 import '../monaco/vs/workbench/services/themes/common/color_theme_data.dart';
+import 'textmate_extension_contributions.dart';
 import 'textmate_manifest.dart';
 import 'textmate_worker.dart';
 
@@ -179,8 +181,14 @@ Future<Uint8List> _readAsset(AssetBundle bundle, String path) async {
 /// and the grammars as `TextMateTokenizationFeature` validates them. Loaded
 /// once per asset bundle.
 class _Resources {
-  _Resources(this.registry, this.grammars, this._maxTokenizationLineLength)
-    : grammarLanguages = {for (final grammar in grammars) ?grammar.language};
+  _Resources(
+    this.registry,
+    this.bundledLanguages,
+    this.bundledGrammars,
+    this._maxTokenizationLineLength,
+  ) {
+    applyExtensions(TextMateSyntax.extensionContributions.value);
+  }
 
   // The resources, not a future of them: a future answers in the zone it
   // was made in, which may be gone (a widget test's fake async zone).
@@ -193,22 +201,22 @@ class _Resources {
     Future<String> read(String path) async =>
         decodeTextMateResource(await _readAsset(bundle, path));
     final manifest = await TextMateManifest.load(read);
-    final registry = LanguagesRegistry()
-      ..setDynamicLanguages([
-        // Without an extension: plaintext, which `ModesRegistry` registers.
-        for (final language in manifest.languages)
-          if (language.extension != null)
-            ILanguageExtensionPoint(
-              id: language.id,
-              extensions: language.extensions,
-              filenames: language.filenames,
-              filenamePatterns: language.filenamePatterns,
-              firstLine: language.firstLine,
-              // `aliases: []` hides a language's name; absent does not.
-              aliases: language.hasAliases ? language.aliases : null,
-              mimetypes: language.mimetypes,
-            ),
-      ]);
+    final languages = [
+      // Without an extension: plaintext, which `ModesRegistry` registers.
+      for (final language in manifest.languages)
+        if (language.extension != null)
+          ILanguageExtensionPoint(
+            id: language.id,
+            extensions: language.extensions,
+            filenames: language.filenames,
+            filenamePatterns: language.filenamePatterns,
+            firstLine: language.firstLine,
+            // `aliases: []` hides a language's name; absent does not.
+            aliases: language.hasAliases ? language.aliases : null,
+            mimetypes: language.mimetypes,
+          ),
+    ];
+    final registry = LanguagesRegistry()..setDynamicLanguages(languages);
     final grammars = [
       for (final grammar in manifest.grammars)
         ?validateGrammarDefinition(
@@ -218,20 +226,103 @@ class _Resources {
           sourceExtensionId: 'vscode.${grammar.extension}',
         ),
     ];
-    return _Resources(registry, grammars, manifest.maxTokenizationLineLengthOf);
+    return _Resources(
+      registry,
+      languages,
+      grammars,
+      manifest.maxTokenizationLineLengthOf,
+    );
   }
 
   final LanguagesRegistry registry;
+
+  /// VS Code's bundled `contributes.languages`, as [registry] was set.
+  final List<ILanguageExtensionPoint> bundledLanguages;
+  final List<IValidGrammarDefinition> bundledGrammars;
   final int? Function(String languageId) _maxTokenizationLineLength;
+
+  List<IValidGrammarDefinition> _extensionGrammars = const [];
 
   /// `editor.maxTokenizationLineLength` for [languageId]: the default, or
   /// what an extension's `configurationDefaults` sets for the language.
   int maxTokenizationLineLengthOf(String languageId) =>
       _maxTokenizationLineLength(languageId) ?? maxTokenizationLineLength;
-  final List<IValidGrammarDefinition> grammars;
+
+  /// The bundled grammars, then the installed extensions'.
+  List<IValidGrammarDefinition> get grammars => [
+    ...bundledGrammars,
+    ..._extensionGrammars,
+  ];
 
   /// `TMGrammarFactory.has`: the languages with a grammar.
-  final Set<String> grammarLanguages;
+  final Set<String> grammarLanguages = {};
+
+  /// Gives the registry the extensions' languages and grammars: a file
+  /// their associations claim is detected, and their grammars highlight it.
+  /// Called again when the contributions change; the codec numbers
+  /// languages as they first appeared, so grammar metadata stays valid.
+  void applyExtensions(TextMateExtensionContributions contributions) {
+    registry.setDynamicLanguages([
+      ...bundledLanguages,
+      for (final contribution in contributions.languages)
+        ?_extensionLanguage(contribution.entry),
+    ]);
+    _extensionGrammars = [
+      for (final file in contributions.grammars) ?_extensionGrammar(file),
+    ];
+    grammarLanguages
+      ..clear()
+      ..addAll([for (final grammar in grammars) ?grammar.language]);
+  }
+
+  /// The entry as VS Code's language registry takes it; null when it has no
+  /// id to register.
+  static ILanguageExtensionPoint? _extensionLanguage(
+    Map<String, Object?> entry,
+  ) {
+    final id = entry['id'];
+    if (id is! String || id.isEmpty) return null;
+    List<String> strings(String key) => switch (entry[key]) {
+      final List<Object?> list => [
+        for (final value in list)
+          if (value is String) value,
+      ],
+      _ => const [],
+    };
+    return ILanguageExtensionPoint(
+      id: id,
+      extensions: strings('extensions'),
+      filenames: strings('filenames'),
+      filenamePatterns: strings('filenamePatterns'),
+      firstLine: entry['firstLine'] is String
+          ? entry['firstLine'] as String
+          : null,
+      // `aliases: []` hides a language's name; absent does not.
+      aliases: entry['aliases'] is List ? strings('aliases') : null,
+      mimetypes: strings('mimetypes'),
+    );
+  }
+
+  /// The grammar as the worker takes it; null when it does not validate
+  /// (`_validateGrammarDefinition`).
+  IValidGrammarDefinition? _extensionGrammar(TextMateGrammarFile file) {
+    try {
+      return validateGrammarDefinition(
+        // The contribution's location stands in for the manifest's path: it
+        // keys the worker's file read ([TextMateExtensionContributions.fileAt]),
+        // which two extensions' same-relative paths would otherwise share.
+        ITMSyntaxExtensionPoint.fromJson({
+          ...file.entry,
+          'path': file.location,
+        }),
+        isRegisteredLanguageId: registry.isRegisteredLanguageId,
+        encodeLanguageId: registry.languageIdCodec.encodeLanguageId,
+        sourceExtensionId: file.extensionId,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
 }
 
 /// A running worker with the resources it was given, for the
@@ -274,6 +365,12 @@ class _Runtime {
   void _onResponse(TextMateResponse response) {
     switch (response) {
       case TextMateReadFile(:final requestId, :final path):
+        // An installed extension's grammar: its bytes, before the assets.
+        if (TextMateSyntax.extensionContributions.value.fileAt(path)
+            case final content?) {
+          channel.send(TextMateFileContent(requestId, content));
+          return;
+        }
         _readAsset(bundle, path).then(
           (bytes) => channel.send(TextMateFileContent(requestId, bytes)),
           onError: (Object error) =>
@@ -357,6 +454,7 @@ class TextMateSyntax {
        _monarch = monarch ?? MonacoLanguageAssets(bundle: bundle),
        _launch = launch ?? textMateWorkerLauncher {
     _themes.addListener(_colorThemeChanged);
+    extensionContributions.addListener(_extensionContributionsChanged);
   }
 
   final AssetBundle _bundle;
@@ -365,6 +463,13 @@ class TextMateSyntax {
 
   /// The workbench theme, which the editor paints with.
   final TextMateThemeSource _themes;
+
+  /// Languages and grammars installed extensions contribute: VS Code's
+  /// `contributes.languages` and `contributes.grammars`, read from their
+  /// files without running their code. Every editor's highlighting includes
+  /// them; replacing the value restarts the workers, which reread grammars.
+  static final ValueNotifier<TextMateExtensionContributions>
+  extensionContributions = ValueNotifier(TextMateExtensionContributions.empty);
 
   Future<_Runtime?>? _runtime;
   _Runtime? _started;
@@ -447,6 +552,14 @@ class TextMateSyntax {
     _editorTheme.value = null;
   }
 
+  /// The installed extensions' languages and grammars changed: the shared
+  /// resources take the new set, and the worker starts over with it.
+  void _extensionContributionsChanged() {
+    if (_disposed) return;
+    _started?.resources.applyExtensions(extensionContributions.value);
+    _restartForGrammars();
+  }
+
   Future<_Runtime?> _ready() => _runtime ??= _acquire();
 
   /// The shared worker (see [_shared]), or one of its own; null when
@@ -495,6 +608,7 @@ class TextMateSyntax {
     final ColorThemeData colorTheme;
     try {
       resources = await _Resources.load(_bundle);
+      resources.applyExtensions(extensionContributions.value);
       // A theme restored from storage has its rules; the first time, the
       // default theme's file is read first.
       colorTheme = _themes.colorTheme.settingsId.startsWith('__')
@@ -658,6 +772,7 @@ class TextMateSyntax {
   void dispose() {
     _disposed = true;
     _themes.removeListener(_colorThemeChanged);
+    extensionContributions.removeListener(_extensionContributionsChanged);
     _release();
     _editorTheme.dispose();
   }

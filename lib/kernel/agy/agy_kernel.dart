@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../chat/chat_models.dart';
 import '../../icons/brand_logos.dart';
 import '../agent_kernel.dart';
+import '../antigravity/agy_runtime.dart' show AgyRuntime, maskEmail;
 import '../kernel_event.dart';
 import '../kernel_types.dart';
 import 'agy_context_inspector.dart';
@@ -303,6 +304,15 @@ final class AntigravityKernel
 
   @override
   int get contextWindow => 1_000_000;
+
+  /// The local Antigravity account signed in, masked: the same account and
+  /// masking as [ClaudeCodeKernel]'s Agy mode, whose usage this shell shares.
+  @override
+  String? get usageAccount {
+    final raw = AgyRuntime.local.signedInAccount?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return maskEmail(raw);
+  }
 
   @override
   List<RateLimitWindow> get accountLimits => const [];

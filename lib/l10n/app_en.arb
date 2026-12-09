@@ -6797,9 +6797,9 @@
   "networkTestHintOffline": "No site answers: check this computer's network connection and the proxy.",
   "networkTestHintBlocked": "Only Baidu answers: the proxy isn't getting the others through. Check the proxy above, or Clash's mode and rules.",
   "extsCapabilityFull": "Fully supported",
-  "extsCapabilityFullDetail": "Its color or file icon themes all apply.",
+  "extsCapabilityFullDetail": "Its themes, language grammars and file associations all apply.",
   "extsCapabilityPartial": "Partly supported",
-  "extsCapabilityPartialDetail": "Its themes apply; the rest of it does nothing in BaoCode.",
+  "extsCapabilityPartialDetail": "Its themes, grammars and languages apply; the rest of it does nothing in BaoCode.",
   "extsEngineIncompatible": "Needs VS Code {requested}; this is {current}.",
   "@extsEngineIncompatible": {
     "placeholders": {
@@ -6960,7 +6960,7 @@
   "themeSelectIconThemePlaceholder": "Select File Icon Theme (Up/Down Keys to Preview)",
   "themeIconThemeBuiltIn": "Built-in",
   "extsCapabilityUnsupported": "Not supported",
-  "extsCapabilityUnsupportedDetail": "It has no color or file icon theme: BaoCode only uses themes from extensions.",
+  "extsCapabilityUnsupportedDetail": "It has no color theme, file icon theme or language grammar: BaoCode only uses those from extensions.",
   "extsFindingCode": "Its code does not run.",
   "extsFindingContribution": "Not used: {name}",
   "@extsFindingContribution": {
@@ -6973,6 +6973,7 @@
   "extsPopularThemes": "Popular Themes",
   "extsTabThemes": "Themes",
   "extsTabLanguageServers": "Language Servers",
+  "extsNoLanguageServer": "No language server in BaoCode's catalog serves these languages yet: the extension's highlighting applies, its code does not run.",
   "sidebarAllHosts": "All",
   "sidebarThisMachine": "This Computer",
   "sidebarSwitchHost": "Switch between this computer and SSH hosts",

@@ -9344,14 +9344,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get extsCapabilityFullDetail =>
-      'Its color or file icon themes all apply.';
+      'Its themes, language grammars and file associations all apply.';
 
   @override
   String get extsCapabilityPartial => 'Partly supported';
 
   @override
   String get extsCapabilityPartialDetail =>
-      'Its themes apply; the rest of it does nothing in BaoCode.';
+      'Its themes, grammars and languages apply; the rest of it does nothing in BaoCode.';
 
   @override
   String extsEngineIncompatible(String current, String requested) {
@@ -9562,7 +9562,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get extsCapabilityUnsupportedDetail =>
-      'It has no color or file icon theme: BaoCode only uses themes from extensions.';
+      'It has no color theme, file icon theme or language grammar: BaoCode only uses those from extensions.';
 
   @override
   String get extsFindingCode => 'Its code does not run.';
@@ -9580,6 +9580,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get extsTabLanguageServers => 'Language Servers';
+
+  @override
+  String get extsNoLanguageServer =>
+      'No language server in BaoCode\'s catalog serves these languages yet: the extension\'s highlighting applies, its code does not run.';
 
   @override
   String get sidebarAllHosts => 'All';

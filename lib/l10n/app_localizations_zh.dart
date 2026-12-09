@@ -8829,13 +8829,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get extsCapabilityFull => '完全支持';
 
   @override
-  String get extsCapabilityFullDetail => '它的颜色主题或文件图标主题都能使用。';
+  String get extsCapabilityFullDetail => '它的颜色主题、文件图标主题、语言语法和文件关联都能使用。';
 
   @override
   String get extsCapabilityPartial => '部分支持';
 
   @override
-  String get extsCapabilityPartialDetail => '主题可以使用；其余部分在 BaoCode 中不起作用。';
+  String get extsCapabilityPartialDetail => '主题、语法和语言可以使用；其余部分在 BaoCode 中不起作用。';
 
   @override
   String extsEngineIncompatible(String current, String requested) {
@@ -9045,7 +9045,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get extsCapabilityUnsupportedDetail =>
-      '它没有颜色主题或文件图标主题：BaoCode 只使用扩展中的主题。';
+      '它没有颜色主题、文件图标主题或语言语法：BaoCode 只使用扩展中的主题和语言语法。';
 
   @override
   String get extsFindingCode => '它的代码不会运行。';
@@ -9063,6 +9063,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get extsTabLanguageServers => '语言服务器';
+
+  @override
+  String get extsNoLanguageServer =>
+      'BaoCode 的语言服务器目录中暂无这些语言的服务：扩展的语法高亮仍会生效，但其代码不会运行。';
 
   @override
   String get sidebarAllHosts => '全部';

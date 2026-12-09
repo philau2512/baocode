@@ -340,6 +340,13 @@ class LanguageService extends ChangeNotifier {
     ids.forEach(languages.retry);
   }
 
+  /// Stops the open files' servers named [id], and waits for them: one about
+  /// to be uninstalled cannot be deleted while its process runs (Windows
+  /// keeps its files open).
+  Future<void> stopServer(String id) async {
+    await _languages?.stop(id);
+  }
+
   /// The servers the open files want and could install, less those not to
   /// recommend: the Extensions view's Recommended pane.
   Set<String> recommendedServers() {

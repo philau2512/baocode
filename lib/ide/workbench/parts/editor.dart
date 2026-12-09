@@ -267,7 +267,10 @@ class EditorPart extends StatelessWidget {
                   if (page != null)
                     Offstage(
                       offstage: !pageShown,
-                      child: ExtensionPageView(service: extensions),
+                      child: ExtensionPageView(
+                        service: extensions,
+                        language: language,
+                      ),
                     ),
                 ],
               ),
