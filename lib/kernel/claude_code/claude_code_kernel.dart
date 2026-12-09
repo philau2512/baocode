@@ -36,7 +36,8 @@ import '../antigravity/agy_runtime.dart'
         AgyRuntime,
         agyLocalBrainDir,
         agyLocalQuotaUpdates,
-        isAgySignInRequired;
+        isAgySignInRequired,
+        maskEmail;
 import '../commit_attribution.dart';
 import '../extension_switches.dart';
 import '../kernel_event.dart';
@@ -1136,9 +1137,14 @@ class ClaudeCodeKernel
     _applyMode();
   }
 
+  static final _swarmSlashPattern = RegExp(r'^/swarm(?:\s|$)');
+
   @override
   void send(KernelTurn sent) {
     if (_sent.containsKey(sent.id)) return;
+    if (_work == 'plan' && _swarmSlashPattern.hasMatch(sent.text.trimLeft())) {
+      startBuilding();
+    }
     var turn = sent;
     if (_startsPlan) {
       _startsPlan = false;
@@ -2630,10 +2636,14 @@ class ClaudeCodeKernel
                 ? error
                 : '$error\n\n$hint';
           }
-        } else if (builtinLogin && host != null && _notLoggedIn(error)) {
+        } else if (builtinLogin &&
+            host != null &&
+            !_isPermissionError(message) &&
+            _notLoggedIn(error)) {
           // On a host over SSH running Claude Code's built-in login: explain
           // why it may appear logged out (e.g. locked macOS keychain) and how
-          // to fix it. Never attach this to Antigravity or custom upstreams.
+          // to fix it. Never attach this to Antigravity, custom upstreams, or
+          // authenticated 403 permission denials (e.g. org-disabled OAuth).
           noticeText = '$error\n\n${remoteLoginHint(host)}';
         } else {
           noticeText = error;
@@ -2982,6 +2992,14 @@ class ClaudeCodeKernel
   List<RateLimitWindow> get accountLimits =>
       _onAgy ? _currentAgyLimits : _limits;
 
+  @override
+  String? get usageAccount {
+    if (!_onAgy) return null;
+    final raw = AgyRuntime.local.signedInAccount?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    return maskEmail(raw);
+  }
+
   // The account's usage, asked for (as `/usage` does): no more than once in
   // [_usageFresh], and one request at a time for all sessions.
   static Future<void>? _fetchingUsage;
@@ -3171,6 +3189,7 @@ class ClaudeCodeKernel
         limits: _onAgy ? _currentAgyLimits : _limits,
         limitsState: _onAgy ? _agyLimitsState : _limitsState,
         limitsOffBy: _onAgy ? null : _limitsOffBy,
+        account: usageAccount,
         cache: switch (_requests[_lastRequest]) {
           final last? when _cachingModels.contains(_lastModel) => PromptCache(
             last: last,
@@ -3472,9 +3491,20 @@ class ClaudeCodeKernel
     }
   }
 
-  /// Whether [text] says Claude Code is not logged in.
+  /// Whether a `result` error message is an authenticated permission denial
+  /// (e.g. HTTP 403 `oauth_not_allowed_for_organization`), not a missing login.
+  static bool _isPermissionError(Map<String, Object?> message) =>
+      message['api_error_type'] == 'permission_error' ||
+      message['api_error_code'] == 'oauth_not_allowed_for_organization';
+
+  /// Whether [text] says Claude Code is not logged in (excluding authenticated
+  /// organization-policy denials that mention "API key" as an alternative).
   static bool _notLoggedIn(String text) {
     final lower = text.toLowerCase();
+    if (lower.contains('disabled claude subscription access') ||
+        lower.contains('oauth_not_allowed_for_organization')) {
+      return false;
+    }
     return lower.contains('login') ||
         lower.contains('api key') ||
         lower.contains('authenticat');

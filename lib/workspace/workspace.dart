@@ -3140,10 +3140,20 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   bool _autoDetectColorScheme = false;
 
   @override
+  String? get preferredLightColorTheme => _preferredLightColorTheme;
+  String? _preferredLightColorTheme;
+
+  @override
+  String? get preferredDarkColorTheme => _preferredDarkColorTheme;
+  String? _preferredDarkColorTheme;
+
+  @override
   Future<void> storeColorTheme({
     required String setting,
     String? data,
     bool autoDetectColorScheme = false,
+    String? preferredLightColorTheme,
+    String? preferredDarkColorTheme,
     bool cacheOnly = false,
   }) async {
     if (cacheOnly) {
@@ -3159,15 +3169,21 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       }
       return;
     }
+    final nextLight = preferredLightColorTheme ?? _preferredLightColorTheme;
+    final nextDark = preferredDarkColorTheme ?? _preferredDarkColorTheme;
     final old = (
       _colorTheme,
       _colorThemeData,
       _autoDetectColorScheme,
+      _preferredLightColorTheme,
+      _preferredDarkColorTheme,
       _colorThemeStored,
     );
     _colorTheme = setting;
     _colorThemeData = data;
     _autoDetectColorScheme = autoDetectColorScheme;
+    _preferredLightColorTheme = nextLight;
+    _preferredDarkColorTheme = nextDark;
     _colorThemeStored = true;
     try {
       // Not before what was kept is read: that would be written over.
@@ -3176,11 +3192,15 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     } catch (_) {
       if (_colorTheme == setting &&
           _colorThemeData == data &&
-          _autoDetectColorScheme == autoDetectColorScheme) {
+          _autoDetectColorScheme == autoDetectColorScheme &&
+          _preferredLightColorTheme == nextLight &&
+          _preferredDarkColorTheme == nextDark) {
         _colorTheme = old.$1;
         _colorThemeData = old.$2;
         _autoDetectColorScheme = old.$3;
-        _colorThemeStored = old.$4;
+        _preferredLightColorTheme = old.$4;
+        _preferredDarkColorTheme = old.$5;
+        _colorThemeStored = old.$6;
       }
       rethrow;
     }
@@ -3220,6 +3240,11 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       _layout = WorkspaceLayout.ide;
     }
     _settings.addAll(strings(kept['settings']));
+    // Plan mode is scoped to a single session; ignore any stale global `plan`
+    // default so new conversations never start trapped in Plan mode.
+    if (_settings[KernelChoiceKind.mode.name] == 'plan') {
+      _settings.remove(KernelChoiceKind.mode.name);
+    }
     _hostModels.addAll(strings(kept['hostModels']));
     // A provider's model's context (by its number of tokens) was kept as
     // shown, picked or not, before #914: let go once, for each to follow
@@ -3390,6 +3415,12 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       if (kept['colorThemeData'] case final String data) {
         _colorThemeData = data;
       }
+      if (kept['preferredLightColorTheme'] case final String light) {
+        _preferredLightColorTheme = light;
+      }
+      if (kept['preferredDarkColorTheme'] case final String dark) {
+        _preferredDarkColorTheme = dark;
+      }
     }
   }
 
@@ -3480,6 +3511,8 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       'colorTheme': ?_colorTheme,
       'colorThemeData': ?_colorThemeData,
       if (_autoDetectColorScheme) 'autoDetectColorScheme': true,
+      'preferredLightColorTheme': ?_preferredLightColorTheme,
+      'preferredDarkColorTheme': ?_preferredDarkColorTheme,
     });
   }
 
@@ -3649,7 +3682,9 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
         }
       }
 
-      remember(KernelChoiceKind.mode, before.mode, snapshot.mode);
+      if (snapshot.mode != 'plan') {
+        remember(KernelChoiceKind.mode, before.mode, snapshot.mode);
+      }
       remember(
         KernelChoiceKind.permission,
         before.permission,
@@ -4817,9 +4852,38 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       stopped = thread.session.stopped;
     }
     if ((catalog, id) case (final catalog?, final id?)) {
-      unawaited(stopped.then((_) => catalog.delete(id)).catchError((_) {}));
+      final cwd = thread.record?.cwd ?? project.path;
+      late final Future<void> pending;
+      pending = stopped
+          .then(
+            (_) => switch (catalog) {
+              final DeletesSessionIn scoped => scoped.deleteIn(id, cwd),
+              _ => catalog.delete(id),
+            },
+          )
+          .catchError((Object error) {
+            debugPrint('Session $id not deleted: $error');
+          })
+          .whenComplete(() => _pendingDeletes.remove(pending));
+      _pendingDeletes.add(pending);
+      unawaited(pending);
     }
     return true;
+  }
+
+  final Set<Future<void>> _pendingDeletes = {};
+
+  /// Waits for in-flight session deletions to finish (e.g. remote SSH RPCs)
+  /// before quitting closes SSH connections.
+  Future<void> finishPendingDeletes({
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    if (_pendingDeletes.isEmpty) return;
+    try {
+      await Future.wait([..._pendingDeletes]).timeout(timeout);
+    } on TimeoutException {
+      // Do not stall quit if a remote host is unreachable.
+    }
   }
 
   void _leaveMany(Set<AgentThread> gone) {

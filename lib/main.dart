@@ -436,6 +436,8 @@ Future<void> main(List<String> arguments) async {
       setting: colorTheme.colorThemeSetting,
       data: colorTheme.colorThemeData,
       autoDetectColorScheme: colorTheme.autoDetectColorScheme,
+      preferredLightColorTheme: colorTheme.preferredLightColorTheme,
+      preferredDarkColorTheme: colorTheme.preferredDarkColorTheme,
     )
     ..storage = colorTheme
     // A theme of an extension applies once they are read.
@@ -486,6 +488,7 @@ Future<void> main(List<String> arguments) async {
   if (themeExtensions != null) {
     unawaited(themeExtensions.apply());
     themeExtensions.followIconThemeSetting(files!.settings);
+    themeExtensions.followThemeSettings(files.settings, themes);
   }
   final app = BaoCodeApp(
     windows: windows,
@@ -1006,6 +1009,7 @@ class _BaoCodeAppState extends State<BaoCodeApp>
         stopPtyProcesses(),
         ?_settings.link?.stopAdvertising(),
       ]);
+      await _workspace.finishPendingDeletes();
       // The remote hosts' servers end, and all they run with them.
       await SshHosts.instance.closeAll();
       appExit(updating ? 'quit to update' : 'quit');

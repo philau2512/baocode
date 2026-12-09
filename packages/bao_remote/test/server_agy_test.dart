@@ -791,6 +791,44 @@ done
     });
 
     test(
+      'claudeDelete deletes session even with invalid UTF-8 and nested agy brain files',
+      () async {
+        const claudeId = 'claude-session-invalid-utf8';
+        const agyId = '33333333-4444-5555-6666-777777777777';
+        final agyBrain = Directory(
+          p.join(harness.managed.brainDir, agyId, 'nested'),
+        )..createSync(recursive: true);
+        File(p.join(agyBrain.path, 'note.txt')).writeAsStringSync('hi');
+
+        final configDir = await ClaudeEnvironment.configDir();
+        final projectDir = Directory(
+          p.join(configDir, 'projects', 'server-agy-test-utf8'),
+        )..createSync(recursive: true);
+        final sessionFile = File(p.join(projectDir.path, '$claudeId.jsonl'))
+          ..writeAsBytesSync([
+            0xff,
+            0xfe,
+            ...utf8.encode(
+              '\n${jsonEncode({'type': AgyTransportCore.syncType, 'agySessionId': agyId})}\n',
+            ),
+          ]);
+        addTearDown(() {
+          if (sessionFile.existsSync()) sessionFile.deleteSync();
+          if (projectDir.existsSync() && projectDir.listSync().isEmpty) {
+            projectDir.deleteSync();
+          }
+        });
+
+        await harness.client.claudeDelete(claudeId);
+        expect(sessionFile.existsSync(), isFalse);
+        expect(
+          Directory(p.join(harness.managed.brainDir, agyId)).existsSync(),
+          isFalse,
+        );
+      },
+    );
+
+    test(
       'end-to-end baocode_server.dart agy with mock antigravity ACP script',
       () async {
         final (archive, build) = _makeTarGzBuild(
@@ -1320,13 +1358,13 @@ exit 1
         expect(dstToken.readAsStringSync(), contains('carol@example.com'));
       });
 
-      test('maskAgyAccount masks email local parts cleanly', () {
-        expect(maskAgyAccount('alice.smith@gmail.com'), 'al***th@gmail.com');
-        expect(maskAgyAccount('k96986555@gmail.com'), 'k9***55@gmail.com');
-        expect(maskAgyAccount('abcd@gmail.com'), 'a***d@gmail.com');
-        expect(maskAgyAccount('bob@gmail.com'), 'b***@gmail.com');
-        expect(maskAgyAccount('a@gmail.com'), 'a***@gmail.com');
-        expect(maskAgyAccount('plain-user'), 'plain-user');
+      test('maskEmail masks email local parts cleanly', () {
+        expect(maskEmail('alice.smith@gmail.com'), 'al***th@gmail.com');
+        expect(maskEmail('k96986555@gmail.com'), 'k9***55@gmail.com');
+        expect(maskEmail('abcd@gmail.com'), 'a***d@gmail.com');
+        expect(maskEmail('bob@gmail.com'), 'b***@gmail.com');
+        expect(maskEmail('a@gmail.com'), 'a***@gmail.com');
+        expect(maskEmail('plain-user'), 'plain-user');
       });
 
       test('respects explicit sign-out until a newer different account appears or sign-in clears it', () {

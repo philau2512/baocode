@@ -2385,6 +2385,24 @@ class AppLocalizationsZh extends AppLocalizations {
   String get toolEdited => '已编辑';
 
   @override
+  String get toolEditFailed => '编辑失败';
+
+  @override
+  String get toolEditDenied => '编辑被拒';
+
+  @override
+  String get toolWriting => '正在写入';
+
+  @override
+  String get toolWrote => '已写入';
+
+  @override
+  String get toolWriteFailed => '写入失败';
+
+  @override
+  String get toolWriteDenied => '写入被拒';
+
+  @override
   String get toolRunning => '正在运行';
 
   @override
@@ -4044,6 +4062,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeSelectPlaceholder => '选择颜色主题';
 
   @override
+  String get themeObsidianIndigo => '曜石靛光 (Alpha)';
+
+  @override
   String get dateNow => '现在';
 
   @override
@@ -4921,6 +4942,14 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String langSourceReadFailed(String name) {
+    return '无法获取“$name”的库源码。';
+  }
+
+  @override
+  String get langSourceUnavailable => '语言服务器未提供源码或反编译内容。';
+
+  @override
   String get langNavigationUnavailable => '此文件没有可用于代码跳转的语言服务器。';
 
   @override
@@ -5074,6 +5103,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get termStopAllTasks => '停止所有运行中的任务';
+
+  @override
+  String get termStopTaskUnsupported => '无法直接停止，请让 Agent 停止';
 
   @override
   String get termRunInNewTerminal => '在新终端中运行';
@@ -7760,6 +7792,30 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String appearanceSettingsColorThemeLabel(String theme) {
     return '颜色主题：$theme';
+  }
+
+  @override
+  String get appearanceSettingsPreferredLightTheme => '日间首选主题';
+
+  @override
+  String get appearanceSettingsPreferredLightThemeDescription =>
+      '处于自动模式且系统为浅色外观时使用的主题。';
+
+  @override
+  String appearanceSettingsPreferredLightThemeLabel(String theme) {
+    return '日间首选主题：$theme';
+  }
+
+  @override
+  String get appearanceSettingsPreferredDarkTheme => '夜间首选主题';
+
+  @override
+  String get appearanceSettingsPreferredDarkThemeDescription =>
+      '处于自动模式且系统为深色外观时使用的主题。';
+
+  @override
+  String appearanceSettingsPreferredDarkThemeLabel(String theme) {
+    return '夜间首选主题：$theme';
   }
 
   @override
