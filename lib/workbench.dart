@@ -68,6 +68,7 @@ import 'ide/file_service.dart'
         readBytesThrough,
         readFileBytes;
 import 'kernel/antigravity/agy_runtime.dart' show agyLocalBrainDir;
+import 'ide/external_edit_watcher.dart';
 import 'ide/ide_agent_edits.dart';
 import 'ide/ide_chat_history.dart';
 import 'ide/ide_chat_title.dart';
@@ -955,6 +956,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     _sessionLinks.dispose();
     ChannelGate.current?.removeListener(_channelGateChanged);
     for (final edits in _ideAgentEdits.values) {
+      edits.externalWatcher?.dispose();
       edits.dispose();
     }
     if (SshHosts.instance.passwords.ask == _askSshPassword) {
@@ -3154,8 +3156,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
             // Claude Haiku where the project is.
             commitMessage: (prompt, {cancel}) =>
                 ideClaudeCommitMessage(prompt, cancel: cancel, location: path),
-            agentEdits: _ideAgentEdits.putIfAbsent(path, IdeAgentEdits.new)
-              ..sessions = _agentSessionsIn(path),
+            agentEdits: _agentEditsFor(path, space),
             chat: shown
                 // On the IDE's card for it, its tabs on the window's color.
                 ? _buildIdeChat(path)
@@ -3173,6 +3174,17 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
         ),
       ),
     );
+  }
+
+  IdeAgentEdits _agentEditsFor(String path, IdeWorkspace workspace) {
+    final edits = _ideAgentEdits.putIfAbsent(path, IdeAgentEdits.new)
+      ..sessions = _agentSessionsIn(path);
+    edits.externalWatcher ??= ExternalEditWatcher(
+      root: path == _noFolder ? '' : path,
+      workspace: workspace,
+      isOwnedByChat: edits.hasSessionEdit,
+    );
+    return edits;
   }
 
   /// The conversations whose changes [path]'s IDE shows in its files: its

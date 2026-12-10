@@ -18,6 +18,7 @@ import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
 import '../theme/codicons.dart';
 import '../theme/workbench_theme.dart' show themeColors;
+import 'external_edit_watcher.dart';
 import 'ide_hover.dart';
 import 'ide_menu.dart';
 import 'ide_original_diff.dart';
@@ -39,7 +40,7 @@ class IdeAgentEdit {
     return null;
   }
 
-  final ChatSession session;
+  final ChatSession? session;
   final ChangeReview _review;
   final String path;
 
@@ -90,7 +91,30 @@ class IdeAgentEdits extends ChangeNotifier {
 
   /// The reviews listened to, by session: one opens after its session.
   final Map<ChatSession, ChangeReview?> _reviews = {};
+  ExternalEditWatcher? _externalWatcher;
+  ChangeReview? _externalReview;
   bool _disposed = false;
+
+  ExternalEditWatcher? get externalWatcher => _externalWatcher;
+  set externalWatcher(ExternalEditWatcher? watcher) {
+    if (identical(_externalWatcher, watcher)) return;
+    _externalWatcher?.removeListener(_externalWatcherChanged);
+    _externalReview?.removeListener(_changed);
+    _externalWatcher = watcher;
+    _externalReview = watcher?.review;
+    _externalWatcher?.addListener(_externalWatcherChanged);
+    _externalReview?.addListener(_changed);
+    scheduleMicrotask(_changed);
+  }
+
+  void _externalWatcherChanged() {
+    final review = _externalWatcher?.review;
+    if (!identical(review, _externalReview)) {
+      _externalReview?.removeListener(_changed);
+      _externalReview = review?..addListener(_changed);
+    }
+    _changed();
+  }
 
   List<ChatSession> get sessions => _sessions;
   set sessions(List<ChatSession> sessions) {
@@ -148,8 +172,18 @@ class IdeAgentEdits extends ChangeNotifier {
         return IdeAgentEdit._(session, review, path, base);
       }
     }
+    if (_externalReview case final external?) {
+      if (external.baseOf(path) case final base?) {
+        return IdeAgentEdit._(null, external, path, base);
+      }
+    }
     return null;
   }
+
+  /// Whether any chat session already owns a pending edit for [path].
+  bool hasSessionEdit(String path) => _sessions.any(
+    (session) => _reviews[session]?.baseOf(path) != null,
+  );
 
   /// The agents' changes still pending, each with its turn and what that
   /// turn was asked (see [ChatSession.turnEdits]).
@@ -184,6 +218,8 @@ class IdeAgentEdits extends ChangeNotifier {
     for (final review in _reviews.values) {
       review?.removeListener(_changed);
     }
+    _externalWatcher?.removeListener(_externalWatcherChanged);
+    _externalReview?.removeListener(_changed);
     super.dispose();
   }
 }
@@ -866,7 +902,12 @@ class IdeAgentEditActions extends StatelessWidget {
     final session = edit.session;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return;
-    final undoAll = session.undoAllChanges;
+    final VoidCallback keepAll = session != null
+        ? session.keepAllChanges
+        : () => unawaited(edit._review.keepAll());
+    final VoidCallback? undoAll = session != null
+        ? session.undoAllChanges
+        : () => unawaited(edit._review.undoAll());
     unawaited(
       showIdeMenu(
         context,
@@ -876,7 +917,7 @@ class IdeAgentEditActions extends StatelessWidget {
           [
             IdeMenuAction(
               l10n.stripKeepAll,
-              onSelected: session.keepAllChanges,
+              onSelected: keepAll,
             ),
             IdeMenuAction(
               l10n.stripUndoAll,
@@ -884,12 +925,13 @@ class IdeAgentEditActions extends StatelessWidget {
               onSelected: undoAll,
             ),
           ],
-          [
-            IdeMenuAction(
-              l10n.stripAlwaysAccept,
-              onSelected: session.keepAllChangesPermanently,
-            ),
-          ],
+          if (session != null)
+            [
+              IdeMenuAction(
+                l10n.stripAlwaysAccept,
+                onSelected: session.keepAllChangesPermanently,
+              ),
+            ],
         ]),
       ),
     );

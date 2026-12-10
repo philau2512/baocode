@@ -1856,6 +1856,22 @@ class IdeWorkspace extends ChangeNotifier
   /// Told the path of each file saved (the debugger's breakpoints verify
   /// again).
   void Function(String path)? onSaved;
+  final List<ValueChanged<String>> _savedListeners = [];
+
+  void addSavedListener(ValueChanged<String> listener) {
+    if (!_savedListeners.contains(listener)) _savedListeners.add(listener);
+  }
+
+  void removeSavedListener(ValueChanged<String> listener) {
+    _savedListeners.remove(listener);
+  }
+
+  void _notifySaved(String path) {
+    onSaved?.call(path);
+    for (final listener in List<ValueChanged<String>>.of(_savedListeners)) {
+      listener(path);
+    }
+  }
 
   /// Keeps each file's text as it was before a save and as saved.
   IdeLocalHistory? localHistory;
@@ -1916,7 +1932,7 @@ class IdeWorkspace extends ChangeNotifier
     if (_syncing.containsKey(saved.model)) _sync?.saveDocument(path, text);
     if (!saved.isLocal) gitAt(path)?.scheduleRefresh();
     notifyListeners();
-    if (!saved.isLocal) onSaved?.call(path);
+    if (!saved.isLocal) _notifySaved(path);
     return saved;
   }
 
@@ -1958,7 +1974,7 @@ class IdeWorkspace extends ChangeNotifier
       if (_syncing.containsKey(doc.model)) _sync?.saveDocument(doc.path, text);
       if (!doc.isLocal) gitAt(doc.path)?.scheduleRefresh();
       notifyListeners();
-      if (!doc.isLocal) onSaved?.call(doc.path);
+      if (!doc.isLocal) _notifySaved(doc.path);
     });
     _saves = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;

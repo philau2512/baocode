@@ -42,6 +42,7 @@ import 'diagnostics/diagnostics_upload.dart';
 import 'extensions/theme_extensions.dart';
 import 'ide/editor_minimap_setting.dart';
 import 'ide/editor_word_wrap.dart';
+import 'ide/external_edit_review_setting.dart';
 import 'ide/explorer_compact_folders.dart';
 import 'ide/file_encoding.dart';
 import 'ide/git/commit_message.dart' show CommitMessagePromptSetting;
@@ -596,6 +597,24 @@ void followSettingsFiles(SettingsFiles files) {
         )
         .catchError((Object error) {
           debugPrint('${AutoKeepChangesSetting.settingKey} not kept: $error');
+        }),
+  );
+  // External edit review: watches local workspace files edited outside BaoCode
+  // so inline Keep / Undo bars appear for Antigravity or other external tools.
+  ExternalEditReviewSetting.current = () => ExternalEditReviewSetting.enabled(
+    files.settings[ExternalEditReviewSetting.settingKey],
+  );
+  ExternalEditReviewSetting.changes = files.settings;
+  ExternalEditReviewSetting.write = (on) => unawaited(
+    files.settings
+        .update(
+          ExternalEditReviewSetting.settingKey,
+          on ? ExternalEditReviewSetting.on : null,
+        )
+        .catchError((Object error) {
+          debugPrint(
+            '${ExternalEditReviewSetting.settingKey} not kept: $error',
+          );
         }),
   );
   // Settings → Customize's switches: the skills, MCP servers and tools
