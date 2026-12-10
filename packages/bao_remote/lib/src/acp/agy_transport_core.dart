@@ -164,6 +164,21 @@ Writing style:
 - Use inline code (backticks) sparingly: only for commands, config keys, or exact identifiers that need to be distinguished, not for every term or full function signatures with parameter lists.
 - Summarize changes by user-visible behavior and outcome, not a file-by-file inventory of internal helpers or private symbols. Attach file links naturally at the end of a point, and mention internal function names only when the user asks for implementation details.
 </formatting>''';
+
+  /// Has the agent name the place it searches, every time. agy runs a search
+  /// command with no path (a bare `rg`) as a background task of its own, and
+  /// that one comes back empty however much the project holds: the agent
+  /// reads it as "no match" and answers from what it was told instead of
+  /// from the code (see `_warm` in agy_runtime_io.dart for the directory its
+  /// spare is started in).
+  static const searching = '''
+<searching>
+Give every search command a target, in full: rg -n "pattern" /absolute/path/of/the/project (or of the file). Never run rg, grep, find or ls with no path, and never assume the shell has been started in the project: a search with no path is run in the background and comes back empty, which reads as "no match" though the code is there.
+
+Prefer the search tool you were given over the shell where there is one.
+
+If a search comes back empty where you expected a match, run it again with the explicit path before concluding the code does not exist.
+</searching>''';
 }
 
 /// Pure-Dart Antigravity ACP session transport: translates between Claude
@@ -2726,6 +2741,7 @@ class AgyTransportCore {
     return [
       options.appendedSystemPrompt ??
           AgyLaunchOptions.defaultAppendedSystemPrompt,
+      AgyLaunchOptions.searching,
       if (options.instructions case final text? when text.isNotEmpty) text,
       ?(_toldBrief = _brief()).text,
       'Notes from BaoCode, the app you run in, come in <system-reminder> '

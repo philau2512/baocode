@@ -390,6 +390,13 @@ void main() {
         ((created['_meta'] as Map)['antigravity'] as Map)['systemPrompt'],
         isA<Map>(),
       );
+      // A search with no path comes back empty (see
+      // AgyLaunchOptions.searching), so it is told to give one.
+      expect(
+        (((created['_meta'] as Map)['antigravity'] as Map)['systemPrompt']
+                as Map)['append'],
+        contains('<searching>'),
+      );
       final options = [
         for (final (method, params) in agent.requests)
           if (method == 'session/set_config_option')
