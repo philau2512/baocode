@@ -848,7 +848,9 @@ void main() {
       );
       expect(bgCmdTask.id, '$mainSession/task-4');
       expect(bgCmdTask.background, isTrue);
-      expect(bgCmdTask.stoppable, isFalse);
+      // Stoppable: stopping it ends agy's process, which is what a command
+      // hung in it needs.
+      expect(bgCmdTask.stoppable, isTrue);
       expect(bgCmdTask.status, CommandStatus.running);
       expect(bgCmdTask.outputFile, taskLogPath);
 

@@ -4858,6 +4858,327 @@ void main() {
       expect(sw2.single['account'], 'bo***es@gmail.com');
     });
   });
+
+  group('a background command the user stops', () {
+    late Duration origBgTaskPollInterval;
+
+    setUp(() {
+      origBgTaskPollInterval = AgyTransport.bgTaskPollInterval;
+      AgyTransport.bgTaskPollInterval = const Duration(milliseconds: 25);
+    });
+
+    tearDown(() {
+      AgyTransport.bgTaskPollInterval = origBgTaskPollInterval;
+    });
+
+    test('ends agy\'s process, every command it runs with it', () async {
+      Future<Object?> agent(FakeAgent agent, String method, Map params) async {
+        switch (method) {
+          case 'initialize':
+            return {'protocolVersion': 1};
+          case 'session/new':
+            return {'sessionId': 'agy-1'};
+          case 'session/set_config_option':
+          case 'session/set_mode':
+            return {};
+          case 'session/prompt':
+            final session = params['sessionId'] as String;
+            agent.say(session, {
+              'sessionUpdate': 'tool_call',
+              'toolCallId': 'bg-hung-1',
+              'name': 'run_command',
+              'kind': 'execute',
+              'status': 'in_progress',
+              'rawInput': {'CommandLine': 'npx tsc --noEmit'},
+            });
+            agent.say(session, {
+              'sessionUpdate': 'tool_call_update',
+              'toolCallId': 'bg-hung-1',
+              'status': 'in_progress',
+              'content': [
+                {
+                  'type': 'content',
+                  'content': {
+                    'type': 'text',
+                    'text':
+                        'Tool is running as a background task with task id: '
+                        '$session/task-1',
+                  },
+                },
+              ],
+            });
+            // Hung on its command, as agy is on one that never ends.
+            return Completer<Object?>().future;
+        }
+        return {};
+      }
+
+      final runtime = FakeRuntime(() => FakeAgent(agent));
+      final transport = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, model: 'gemini-3.8-flash'),
+        runtime: runtime,
+      );
+      addTearDown(transport.close);
+      final kernel = Kernel(transport);
+      final sent = kernel.send('run the type check');
+
+      Map<String, Object?>? started;
+      while (started == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        final found = kernel.seen.where(
+          (m) => m['type'] == 'system' && m['subtype'] == 'task_started',
+        );
+        if (found.isNotEmpty) started = found.last;
+      }
+      expect(started['stoppable'], isTrue);
+      final taskId = started['task_id'] as String;
+
+      transport.write({
+        'type': 'control_request',
+        'request_id': 'stop-bg-1',
+        'request': {'subtype': 'stop_task', 'task_id': taskId},
+      });
+      Map<String, Object?>? response;
+      while (response == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        final found = kernel.seen.where(
+          (m) =>
+              m['type'] == 'control_response' &&
+              (m['response'] as Map?)?['request_id'] == 'stop-bg-1',
+        );
+        if (found.isNotEmpty) response = found.last;
+      }
+      expect((response['response'] as Map)['response'], {'stopped': true});
+
+      // The turn ends, its command reported stopped, and agy's process ends
+      // with it (resumed, as agy's session, on the next prompt).
+      await sent;
+      expect(kernel.results.single['is_error'], false);
+      expect(
+        kernel.seen
+            .where(
+              (m) =>
+                  m['type'] == 'system' && m['subtype'] == 'task_notification',
+            )
+            .single['status'],
+        'stopped',
+      );
+      expect(runtime.started.single.exited, completes);
+
+      // The stopped session's command does not come back as a new task.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(
+        kernel.seen.where(
+          (m) => m['type'] == 'system' && m['subtype'] == 'task_started',
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('stops that command alone, the session going on', () async {
+      acp.AgyTransportCore.findRunningProcess = (agyPid, command, besides) async =>
+          command.contains('tsc') ? 987654 : null;
+      addTearDown(() => acp.AgyTransportCore.findRunningProcess = null);
+
+      Future<Object?> agent(FakeAgent agent, String method, Map params) async {
+        switch (method) {
+          case 'initialize':
+            return {'protocolVersion': 1};
+          case 'session/new':
+            return {'sessionId': 'agy-1'};
+          case 'session/set_config_option':
+          case 'session/set_mode':
+            return {};
+          case 'session/prompt':
+            final session = params['sessionId'] as String;
+            for (final (call, line) in [
+              ('bg-tsc', 'npx tsc --noEmit'),
+              ('bg-test', 'npm test'),
+            ]) {
+              agent.say(session, {
+                'sessionUpdate': 'tool_call',
+                'toolCallId': call,
+                'name': 'run_command',
+                'kind': 'execute',
+                'status': 'in_progress',
+                'rawInput': {'CommandLine': line},
+              });
+              agent.say(session, {
+                'sessionUpdate': 'tool_call_update',
+                'toolCallId': call,
+                'status': 'in_progress',
+                'content': [
+                  {
+                    'type': 'content',
+                    'content': {
+                      'type': 'text',
+                      'text':
+                          'Tool is running as a background task with task id: '
+                          '$session/task-$call',
+                    },
+                  },
+                ],
+              });
+            }
+            return Completer<Object?>().future;
+        }
+        return {};
+      }
+
+      final runtime = FakeRuntime(() => FakeAgent(agent));
+      final transport = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, model: 'gemini-3.8-flash'),
+        runtime: runtime,
+      );
+      addTearDown(transport.close);
+      final kernel = Kernel(transport);
+      unawaited(kernel.send('build and test'));
+
+      List<Map<String, Object?>> of(String subtype) => [
+        for (final message in kernel.seen)
+          if (message['type'] == 'system' && message['subtype'] == subtype)
+            message,
+      ];
+      while (of('task_started').length < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final tsc = of('task_started').firstWhere(
+        (m) => '${m['task_id']}'.endsWith('bg-tsc'),
+      );
+      final tests = of('task_started').firstWhere(
+        (m) => '${m['task_id']}'.endsWith('bg-test'),
+      );
+
+      transport.write({
+        'type': 'control_request',
+        'request_id': 'stop-tsc',
+        'request': {'subtype': 'stop_task', 'task_id': tsc['task_id']},
+      });
+      while (kernel.seen.where(
+        (m) =>
+            m['type'] == 'control_response' &&
+            (m['response'] as Map?)?['request_id'] == 'stop-tsc',
+      ).isEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      // Only the command stopped: the one beside it, and agy with it, go on.
+      final ended = of('task_notification');
+      expect(ended, hasLength(1));
+      expect(ended.single['task_id'], tsc['task_id']);
+      expect(ended.single['status'], 'stopped');
+      var exited = false;
+      unawaited(runtime.started.single.exited.then((_) => exited = true));
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(exited, isFalse);
+      expect(
+        of('task_notification').map((m) => m['task_id']),
+        isNot(contains(tests['task_id'])),
+      );
+      expect(
+        of('task_started').map((m) => m['task_id']),
+        hasLength(2),
+        reason: 'the stopped command is not started anew',
+      );
+    });
+
+    test('leaves the session alone where another command runs', () async {
+      // What runs cannot be told apart from the other command: the session
+      // does not end, its daemon going on.
+      acp.AgyTransportCore.findRunningProcess = (agyPid, command, besides) async =>
+          null;
+      addTearDown(() => acp.AgyTransportCore.findRunningProcess = null);
+
+      Future<Object?> agent(FakeAgent agent, String method, Map params) async {
+        switch (method) {
+          case 'initialize':
+            return {'protocolVersion': 1};
+          case 'session/new':
+            return {'sessionId': 'agy-1'};
+          case 'session/set_config_option':
+          case 'session/set_mode':
+            return {};
+          case 'session/prompt':
+            final session = params['sessionId'] as String;
+            for (final (call, line, daemon) in [
+              ('bg-tsc', 'npx tsc --noEmit', false),
+              ('bg-dev', 'npm run dev', true),
+            ]) {
+              agent.say(session, {
+                'sessionUpdate': 'tool_call',
+                'toolCallId': call,
+                'name': 'run_command',
+                'kind': 'execute',
+                'status': 'in_progress',
+                'rawInput': {'CommandLine': line, 'IsDaemon': daemon},
+              });
+              agent.say(session, {
+                'sessionUpdate': 'tool_call_update',
+                'toolCallId': call,
+                'status': 'in_progress',
+                'content': [
+                  {
+                    'type': 'content',
+                    'content': {
+                      'type': 'text',
+                      'text':
+                          'Tool is running as a background task with task id: '
+                          '$session/task-$call',
+                    },
+                  },
+                ],
+              });
+            }
+            return Completer<Object?>().future;
+        }
+        return {};
+      }
+
+      final runtime = FakeRuntime(() => FakeAgent(agent));
+      final transport = await AgyTransport.start(
+        ClaudeLaunch(cwd: cwd, model: 'gemini-3.8-flash'),
+        runtime: runtime,
+      );
+      addTearDown(transport.close);
+      final kernel = Kernel(transport);
+      unawaited(kernel.send('build, then serve'));
+
+      List<Map<String, Object?>> of(String subtype) => [
+        for (final message in kernel.seen)
+          if (message['type'] == 'system' && message['subtype'] == subtype)
+            message,
+      ];
+      while (of('task_started').length < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      final tsc = of('task_started').firstWhere(
+        (m) => '${m['task_id']}'.endsWith('bg-tsc'),
+      );
+
+      transport.write({
+        'type': 'control_request',
+        'request_id': 'stop-tsc',
+        'request': {'subtype': 'stop_task', 'task_id': tsc['task_id']},
+      });
+      Map<String, Object?>? response;
+      while (response == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+        final found = kernel.seen.where(
+          (m) =>
+              m['type'] == 'control_response' &&
+              (m['response'] as Map?)?['request_id'] == 'stop-tsc',
+        );
+        if (found.isNotEmpty) response = found.last;
+      }
+
+      expect((response['response'] as Map)['response'], {'stopped': false});
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(of('task_notification'), isEmpty);
+      var exited = false;
+      unawaited(runtime.started.single.exited.then((_) => exited = true));
+      expect(exited, isFalse);
+    });
+  });
 }
 
 class _SyncingFakeRuntime extends FakeRuntime implements AgyCredentialSync {
