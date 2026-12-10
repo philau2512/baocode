@@ -24,6 +24,7 @@ import 'content_image.dart';
 import 'hover_scrollbar.dart';
 import 'inline_code.dart';
 import 'lazy_segment.dart';
+import 'markdown_alert.dart';
 import 'markdown_cjk.dart';
 import 'markdown_html.dart';
 import 'markdown_math.dart';
@@ -806,6 +807,19 @@ Widget? _block(
       );
     case 'blockquote':
       final children = node.children ?? const <md.Node>[];
+      // A GitHub alert (`> [!NOTE]`…) is the IDE's callout, not a quote
+      // card: the marker read as its type, the rest as its text.
+      if (_quoteAlert(children) case final alert?) {
+        return MarkdownAlertBlock(
+          type: alert.type,
+          style: style,
+          body: MarkdownBlocks(
+            nodes: alert.blocks,
+            style: style,
+            options: options,
+          ),
+        );
+      }
       return MarkdownQuoteBlock(
         // Its inner markdown (outer `>` stripped), falling back to rendered
         // text if the node did not come from [MarkdownView.document].
@@ -835,6 +849,37 @@ Widget? _block(
     default:
       return InlineCodeText(_inlines([node], style, options));
   }
+}
+
+/// GitHub's alert types a quote may open with (`> [!NOTE]`…).
+final _quoteAlertMarker = RegExp(
+  r'^\s*\[!(note|tip|important|warning|caution)\]\s*',
+  caseSensitive: false,
+);
+
+/// The alert a quote's [children] begin with: its type, and its blocks with
+/// the marker read off the first paragraph; null for a quote opening with
+/// none.
+({String type, List<md.Node> blocks})? _quoteAlert(List<md.Node> children) {
+  final first = children.firstOrNull;
+  if (first is! md.Element || first.tag != 'p') return null;
+  final inline = first.children ?? const <md.Node>[];
+  final lead = inline.firstOrNull;
+  if (lead is! md.Text) return null;
+  final marker = _quoteAlertMarker.firstMatch(lead.text);
+  if (marker == null) return null;
+  final rest = lead.text.substring(marker.end);
+  final paragraph = [
+    if (rest.isNotEmpty) md.Text(rest),
+    ...inline.skip(1),
+  ];
+  return (
+    type: marker[1]!.toLowerCase(),
+    blocks: [
+      if (paragraph.isNotEmpty) md.Element('p', paragraph),
+      ...children.skip(1),
+    ],
+  );
 }
 
 /// A list, numbered or not, whose items may hold blocks and nested lists.
