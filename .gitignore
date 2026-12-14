@@ -72,3 +72,4 @@ plans/
 .dev.vars*
 .env
 .env.*
+kairo-ide/
