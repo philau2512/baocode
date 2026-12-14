@@ -2,10 +2,17 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:bao_agent/encoding.dart';
+
+import '../acp/agy_release.dart';
+import '../acp/agy_runtime.dart';
+import '../acp/swarm_model.dart';
 import '../claude/claude_history_page.dart';
 import '../claude/claude_release.dart';
 import '../claude/claude_sessions.dart';
 import '../claude/claude_unavailable.dart';
+import '../claude/staged_skills.dart';
+import '../files/browse.dart';
 import '../files/ide_file.dart';
 import '../files/recursive_watch.dart';
 import '../git/git_types.dart';
@@ -41,6 +48,43 @@ class RemotePty {
 
   /// The shell integration's nonce (`VSCODE_NONCE`); empty without it.
   final String nonce;
+
+  /// Whether the server waits for what was taken in to be acknowledged
+  /// ([RemoteProtocol.ptyAck]): one from before does not.
+  bool _flow = false;
+
+  /// Taken in and not yet acknowledged; whether [pause]d.
+  int _unacked = 0;
+  bool _held = false;
+
+  /// Acknowledged in steps of this much.
+  static const _ackEvery = 8 * 1024;
+
+  /// [count] bytes of its output taken in: acknowledged, unless [pause]d.
+  void _took(int count) {
+    if (!_flow) return;
+    _unacked += count;
+    if (!_held && _unacked >= _ackEvery) _ack();
+  }
+
+  void _ack() {
+    if (_unacked == 0 || exited) return;
+    final bytes = _unacked;
+    _unacked = 0;
+    _client.peer.notifyOrRequest(RemoteProtocol.ptyAck, {
+      'id': id,
+      'bytes': bytes,
+    });
+  }
+
+  /// What it prints waits to be parsed: no more acknowledged, so that the
+  /// server stops reading it, until [resume].
+  void pause() => _held = true;
+
+  void resume() {
+    _held = false;
+    _ack();
+  }
 
   final StreamController<Uint8List> _output = StreamController();
   final Completer<int> _exitCode = Completer();
@@ -213,9 +257,15 @@ class RemoteClient {
       final data = decodeBytes(args['data']);
       final pty = _ptys[id];
       if (pty == null) {
-        (_early[('pty', id)] ??= []).add(() => _ptys[id]?._output.add(data));
+        (_early[('pty', id)] ??= []).add(() {
+          _ptys[id]
+            ?.._output.add(data)
+            .._took(data.length);
+        });
       } else if (!pty.exited) {
-        pty._output.add(data);
+        pty
+          .._output.add(data)
+          .._took(data.length);
       }
     };
     handlers[RemoteProtocol.ptyExit] = (params) {
@@ -255,10 +305,26 @@ class RemoteClient {
       _sockets.remove(conn)?.destroy();
       _closedEarly.add(conn);
     };
+    peer.handlers[RemoteProtocol.cliOpen] = (params, _) async {
+      final args = _map(params);
+      final open = onCode;
+      final error = open == null
+          ? 'BaoCode cannot open files from here.'
+          : await open(args['cwd'] as String? ?? '', [
+              for (final arg in args['args'] as List? ?? const [])
+                if (arg is String) arg,
+            ]);
+      return error == null ? null : {'error': error};
+    };
     unawaited(peer.done.then((_) => _lost()));
   }
 
   final RpcPeer peer;
+
+  /// Opens what the `code` command was given in a terminal there: its
+  /// folder and its arguments; says what went wrong, for the command to
+  /// print, or null.
+  Future<String?> Function(String cwd, List<String> args)? onCode;
 
   /// What the server said of itself; set by [initialize].
   RemoteHello? hello;
@@ -390,6 +456,43 @@ class RemoteClient {
     {'root': root, 'path': path, 'force': force},
   );
 
+  Future<DecodedFileText> readEncoded(
+    String root,
+    String path, {
+    bool force = false,
+    String? encoding,
+    String defaultEncoding = TextEncodings.utf8Id,
+    bool autoGuess = true,
+  }) async {
+    try {
+      final raw = await peer.request(RemoteProtocol.fsReadEncoded, {
+        'root': root,
+        'path': path,
+        'force': force,
+        'encoding': ?encoding,
+        'defaultEncoding': defaultEncoding,
+        'autoGuess': autoGuess,
+      });
+      final map = _map(raw);
+      return DecodedFileText(
+        map['text'] as String? ?? '',
+        encoding: map['encoding'] as String? ?? TextEncodings.utf8Id,
+        guessed: map['guessed'] == true,
+      );
+    } on RpcError catch (error) {
+      if (error.code == RpcError.methodNotFound) {
+        final text = await read(root, path, force: force);
+        final enc =
+            encoding ??
+            (text.startsWith('\uFEFF')
+                ? TextEncodings.utf8BomId
+                : TextEncodings.utf8Id);
+        return DecodedFileText(text, encoding: enc);
+      }
+      throw error.toException();
+    }
+  }
+
   Future<void> write(
     String root,
     String path,
@@ -401,6 +504,30 @@ class RemoteClient {
     'text': text,
     'expectedText': ?expectedText,
   });
+
+  Future<void> writeEncoded(
+    String root,
+    String path,
+    String text, {
+    String? expectedText,
+    String? encoding,
+  }) async {
+    try {
+      await peer.request(RemoteProtocol.fsWriteEncoded, {
+        'root': root,
+        'path': path,
+        'text': text,
+        'expectedText': ?expectedText,
+        'encoding': ?encoding,
+      });
+    } on RpcError catch (error) {
+      if (error.code == RpcError.methodNotFound) {
+        await write(root, path, text, expectedText: expectedText);
+        return;
+      }
+      throw error.toException();
+    }
+  }
 
   Future<void> create(String root, String path, {bool directory = false}) =>
       _call(RemoteProtocol.fsCreate, {
@@ -422,6 +549,20 @@ class RemoteClient {
     RemoteProtocol.fsWriteBytes,
     {'root': root, 'path': path, 'data': encodeBytes(bytes)},
   );
+
+  /// Adds [bytes] to the end of [path], made by [writeBytes] and [offset]
+  /// bytes long so far.
+  Future<void> appendBytes(
+    String root,
+    String path,
+    int offset,
+    List<int> bytes,
+  ) => _call(RemoteProtocol.fsAppendBytes, {
+    'root': root,
+    'path': path,
+    'offset': offset,
+    'data': encodeBytes(bytes),
+  });
 
   Future<Uint8List> readBytes(String path) async => decodeBytes(
     await _call<String>(RemoteProtocol.fsReadBytes, {'path': path}),
@@ -501,6 +642,20 @@ class RemoteClient {
   /// [IdeFileNotFoundException] for none.
   Future<String> realPath(String path) =>
       _call(RemoteProtocol.fsRealPath, {'path': path});
+
+  /// Where to browse the host from: its drives on Windows, `/` elsewhere.
+  Future<List<BrowseRoot>> roots() async => [
+    for (final root in await _call<List>(RemoteProtocol.fsRoots, const {}))
+      BrowseRoot.fromJson((root as List).cast()),
+  ];
+
+  /// [path]'s entries as a file browser lists them, hidden ones marked.
+  Future<List<BrowseEntry>> browse(String path) async => [
+    for (final entry in await _call<List>(RemoteProtocol.fsBrowse, {
+      'path': path,
+    }))
+      BrowseEntry.fromJson((entry as List).cast()),
+  ];
 
   // --- Search and Git ----------------------------------------------------------
 
@@ -649,6 +804,26 @@ class RemoteClient {
   /// Where Claude Code is there; throws ClaudeUnavailable for nowhere.
   Future<String> locateClaude() => _call(RemoteProtocol.claudeLocate);
 
+  /// Projects local user skills into a temporary `--add-dir` root on the
+  /// host (see [RemoteProtocol.claudeStageSkills]). Without [skills], asks
+  /// whether the server already holds an up-to-date directory for [hash].
+  Future<({String? root, bool missing})> stageClaudeSkills({
+    required String hash,
+    List<StagedSkill>? skills,
+  }) async {
+    final result = _map(
+      await peer.request(RemoteProtocol.claudeStageSkills, {
+        'hash': hash,
+        if (skills != null)
+          'skills': [for (final skill in skills) skill.toJson()],
+      }),
+    );
+    return (
+      root: result['root'] as String?,
+      missing: result['missing'] == true,
+    );
+  }
+
   /// Has the server download and install Claude Code where the user has
   /// none ([RemoteProtocol.claudeInstall]); [onProgress] is told the bytes
   /// so far of how many.
@@ -715,12 +890,14 @@ class RemoteClient {
     required int turns,
     String? before,
     int? bytes,
+    int? maxSingleTurnBytes,
   }) async {
     final read = await _call<Object?>(RemoteProtocol.claudeRead, {
       'path': path,
       'turns': turns,
       'before': ?before,
       'bytes': ?bytes,
+      'maxSingleTurnBytes': ?maxSingleTurnBytes,
     });
     if (read is List) {
       // Asked for the turns before some: it sent them all already.
@@ -756,6 +933,178 @@ class RemoteClient {
   });
 
   Future<String?> claudeUsageOffBy() => _call(RemoteProtocol.claudeUsageOffBy);
+
+  // --- Antigravity ACP -------------------------------------------------------
+
+  /// The version of Antigravity installed on the remote host, or null if none.
+  Future<String?> agyVersion() => _call<String?>(RemoteProtocol.agyVersion);
+
+  /// The latest Antigravity version available for the remote host's platform.
+  Future<String> agyLatestVersion({Map<String, String>? environment}) =>
+      _call<String>(RemoteProtocol.agyLatestVersion, {
+        if (environment != null && environment.isNotEmpty)
+          'environment': environment,
+      });
+
+  /// The Antigravity models available to the remote host's signed-in account.
+  Future<List<AgyModel>> agyModels({Map<String, String>? environment}) async =>
+      [
+        for (final entry in await _call<List>(RemoteProtocol.agyModels, {
+          if (environment != null && environment.isNotEmpty)
+            'environment': environment,
+        }))
+          AgyModel.fromJson(_map(entry)),
+      ];
+
+  /// Has the remote server download and install the latest Antigravity build.
+  /// When [probeTimeout] is set, the remote server uses it as a fast
+  /// connection/header timeout so callers can quickly fall back to local
+  /// download + chunked upload on hosts that cannot reach Google directly.
+  Future<void> agyInstall({
+    Map<String, String>? environment,
+    Duration? probeTimeout,
+    Future<void>? cancel,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final done = Completer<void>();
+    var cancelled = false;
+    StreamSubscription<Object?>? sub;
+
+    if (cancel != null) {
+      unawaited(
+        cancel.then((_) async {
+          cancelled = true;
+          await sub?.cancel();
+          if (!done.isCompleted) {
+            done.completeError(
+              const AgyUnavailable('Installing Antigravity was cancelled'),
+            );
+          }
+        }),
+      );
+    }
+
+    sub =
+        openStream(RemoteProtocol.agyInstall, {
+          if (environment != null && environment.isNotEmpty)
+            'environment': environment,
+          if (probeTimeout != null)
+            'probeTimeoutMs': probeTimeout.inMilliseconds,
+        }).listen(
+          (event) {
+            if (cancelled) return;
+            if (event case {
+              'received': final int received,
+              'total': final int total,
+            }) {
+              onProgress?.call(received, total);
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            if (!done.isCompleted) done.completeError(error, stack);
+          },
+          onDone: () {
+            if (!done.isCompleted) done.complete();
+          },
+          cancelOnError: true,
+        );
+
+    if (cancelled) {
+      await sub.cancel();
+    }
+    await done.future;
+  }
+
+  /// Uploads a locally downloaded [file] for [build] to the remote server in
+  /// chunks, verifies SHA-512, installs it, and returns the installed version.
+  Future<String> agyUpload(
+    AgyBuild build,
+    File file, {
+    void Function(int sent, int size)? onProgress,
+    Future<void>? cancel,
+    int chunkSize = 1 << 20,
+  }) async {
+    var cancelled = false;
+    unawaited(cancel?.then((_) => cancelled = true));
+    final size = await file.length();
+    final input = await file.open();
+    try {
+      var offset = 0;
+      while (true) {
+        if (cancelled) {
+          throw const AgyUnavailable('Installing Antigravity was cancelled');
+        }
+        final data = await input.read(chunkSize);
+        if (cancelled) {
+          throw const AgyUnavailable('Installing Antigravity was cancelled');
+        }
+        final version = await _call<String?>(RemoteProtocol.agyUpload, {
+          'build': build.toJson(),
+          'offset': offset,
+          'size': size,
+          'data': encodeBytes(data),
+        });
+        offset += data.length;
+        onProgress?.call(offset, size);
+        if (version != null) return version;
+        if (data.isEmpty) {
+          throw const AgyUnavailable(
+            'Antigravity was not uploaded whole',
+            detail: 'The file ended before all expected bytes were uploaded.',
+          );
+        }
+      }
+    } finally {
+      await input.close();
+    }
+  }
+
+  /// Starts a headless Antigravity OAuth sign-in on the remote host and streams
+  /// `{type: 'line', text}`, `{type: 'url', url, callbackPort, needsCode}`,
+  /// and `{type: 'done'}` events.
+  Stream<Map<String, Object?>> agySignIn({Map<String, String>? environment}) =>
+      openStream(RemoteProtocol.agySignIn, {
+        if (environment != null && environment.isNotEmpty)
+          'environment': environment,
+      }).map(_map);
+
+  /// Submits an OAuth authorization [code] to the active remote sign-in flow.
+  Future<void> agySubmitAuthCode(String code) =>
+      _call<void>(RemoteProtocol.agyAuthCode, {'code': code});
+
+  /// Signs out of Antigravity on the remote host.
+  Future<void> agySignOut({Map<String, String>? environment}) =>
+      _call<void>(RemoteProtocol.agySignOut, {
+        if (environment != null && environment.isNotEmpty)
+          'environment': environment,
+      });
+
+  /// Deletes Antigravity's stored session data for [sessionId] on the remote
+  /// host.
+  Future<void> agyDeleteSession(String sessionId) =>
+      _call<void>(RemoteProtocol.agyDeleteSession, {'sessionId': sessionId});
+
+  /// Reads the current [SwarmSnapshot] for [swarmId] from the remote host's
+  /// Antigravity `brain/` directory, or null if none exists.
+  Future<SwarmSnapshot?> agySwarmSnapshot(String swarmId) async {
+    final result = await _call<Object?>(RemoteProtocol.agySwarmSnapshot, {
+      'swarmId': swarmId,
+    });
+    return result is Map
+        ? SwarmSnapshot.fromJson(result.cast<String, Object?>())
+        : null;
+  }
+
+  /// Reads a swarm worker's compact transcript steps for [conversationId] from
+  /// the remote host's Antigravity `brain/` directory.
+  Future<List<SwarmWorkerStep>> agySwarmTranscript(
+    String conversationId,
+  ) async => [
+    for (final entry in await _call<List>(RemoteProtocol.agySwarmTranscript, {
+      'conversationId': conversationId,
+    }))
+      SwarmWorkerStep.fromJson(_map(entry)),
+  ];
 
   // --- Review ----------------------------------------------------------------
 
@@ -793,6 +1142,7 @@ class RemoteClient {
         'locale': ?locale,
         'version': ?version,
         'nonce': ?nonce,
+        'flow': true,
       }),
     );
     final id = started['id'] as int;
@@ -804,6 +1154,7 @@ class RemoteClient {
       arguments: (started['arguments'] as List? ?? const []).cast(),
       nonce: started['nonce'] as String? ?? '',
     );
+    pty._flow = started['flow'] == true;
     _ptys[id] = pty;
     _flushEarly('pty', id);
     if (peer.isClosed) pty._exit(RemoteProcess.lostExitCode);

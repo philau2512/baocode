@@ -69,7 +69,6 @@ import '../save_copy.dart';
 import 'commit_message.dart';
 import 'git_graph_painter.dart';
 import 'git_model.dart';
-import 'git_review.dart';
 import 'git_repository.dart';
 import 'git_service.dart';
 import 'git_branch_tree.dart' show IdeGitFavoriteBranches;
@@ -77,6 +76,7 @@ import 'ide_git_log_view.dart';
 import 'ide_git_ref_labels.dart';
 import 'scm_host.dart';
 import 'scm_tree.dart';
+import 'scm_view_style.dart';
 
 /// What the Source Control view keeps while another view shows: the
 /// commit message, which panes, groups and commits are open, and the
@@ -161,20 +161,6 @@ class IdeScmSession {
   /// Whether the commit panel lists the ignored files.
   bool showIgnored = false;
 
-  /// `baocode.git.aiReview`: the model reviews a commit before it is made.
-  bool get aiReview => _choice('baocode.git.aiReview', false);
-  set aiReview(bool value) => _choose('baocode.git.aiReview', value);
-
-  /// What the last review found; null when there is none to show.
-  List<IdeGitReviewProblem>? review;
-
-  /// Completes to stop the review under way; null when none is.
-  Completer<void>? reviewing;
-
-  /// The commit the review holds back (with Push, or not), done when
-  /// committed anyway; null when none waits.
-  bool? reviewHeldPush;
-
   /// The list's focused row, selection and anchor, kept while the view is
   /// away (the Git log left for the editor) to be where they were.
   String? listSelected;
@@ -221,7 +207,6 @@ class IdeScmSession {
 
   void dispose() {
     generating?.complete();
-    reviewing?.complete();
     message.dispose();
     graph.dispose();
     log.dispose();
@@ -672,7 +657,8 @@ final class _ScmRows {
 }
 
 class IdeScmViewState extends State<IdeScmView>
-    with IdeKeyboardList<IdeScmView> {
+    with IdeKeyboardList<IdeScmView>
+    implements IdeScmCommandTarget {
   final FocusNode _inputFocus = FocusNode(debugLabel: 'scm input');
   final FocusNode _listFocus = FocusNode(debugLabel: 'scm list');
   final ScrollController _changesScroll = SmoothScrollController();
@@ -811,7 +797,28 @@ class IdeScmViewState extends State<IdeScmView>
   }
 
   void _report(Object error) {
-    if (mounted) widget.notifications.notify(IdeSeverity.error, '$error');
+    if (!mounted) return;
+    final git = _git;
+    // A push refused because the remote moved on: offer the pull-then-push
+    // [IdeGitRepository.sync] here, so the user need not hunt through the
+    // menus for Fetch/Pull and retry. Only when the branch has an upstream,
+    // since [IdeGitRepository.sync] is a no-op without one.
+    if (git != null &&
+        git.state?.head.upstream != null &&
+        isGitPushRejected(error)) {
+      widget.notifications.notify(
+        IdeSeverity.error,
+        '$error',
+        primary: [
+          IdeNotificationAction(
+            context.l10n.scmSyncChanges,
+            () => unawaited(_run(git.sync)),
+          ),
+        ],
+      );
+      return;
+    }
+    widget.notifications.notify(IdeSeverity.error, '$error');
   }
 
   Future<void> _run(Future<void> Function() operation) async {
@@ -917,18 +924,8 @@ class IdeScmViewState extends State<IdeScmView>
                 IdeMenuButton(
                   icon: Codicons.gitBranch,
                   tooltip: l10n.scmGraphBranches,
-                  entries: () => [
-                    IdeMenuAction(
-                      l10n.scmGraphCurrentBranch,
-                      checked: git.graphBranch == ideGraphCurrentBranch,
-                      onSelected: () => git.graphBranch = ideGraphCurrentBranch,
-                    ),
-                    IdeMenuAction(
-                      l10n.scmGraphAllBranches,
-                      checked: git.graphBranch == null,
-                      onSelected: () => git.graphBranch = null,
-                    ),
-                  ],
+                  entries: () =>
+                      ideGitGraphBranchEntries(context, git, onError: _report),
                 ),
                 IdePaneAction(
                   icon: Codicons.refresh,
@@ -964,9 +961,11 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// Whether a commit message input has the keyboard (upstream
   /// `scmRepository`, which its editor sets).
+  @override
   bool get inputHasFocus => _inputRepository != null;
 
   /// `scmInputHasValidationMessage`: the focused input's.
+  @override
   bool get hasValidation => switch (_inputRepository) {
     final git? => _validationOf(git) != null,
     null => _validation != null,
@@ -974,6 +973,7 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// Whether the input's text has a selection (its
   /// `editorHasSelection`).
+  @override
   bool get inputHasSelection {
     final selection = _session.message.selection;
     return selection.isValid && !selection.isCollapsed;
@@ -981,30 +981,37 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// `scm.acceptInput`: the Git repository's `git.commit`, of the input
   /// with the keyboard.
+  @override
   Future<void> commit() => _commit(repo: _inputRepository);
 
   /// `git.fetch` (Git: Fetch): every remote of the repository shown.
+  @override
   Future<void> fetch() async {
     final git = _git;
     if (git != null) await _run(git.fetch);
   }
 
   /// `git.fetchAll` (Git: Fetch From All Remotes).
+  @override
   Future<void> fetchAll() => _fetchAll();
 
   /// `git.pull` (Git: Pull): pulls the repository shown.
+  @override
   Future<void> pull() => _pull();
 
   /// `git.push` (Git: Push): pushes the repository shown.
+  @override
   Future<void> push() => _push();
 
   /// `scm.clearInput`.
+  @override
   void clearInput() => switch (_inputRepository) {
     final git? => _sessionOf(git).message.clear(),
     null => _session.message.clear(),
   };
 
   /// `scm.clearValidation`.
+  @override
   void clearValidation() {
     final git = _inputRepository ?? _git;
     if (git != null && _validationOf(git) != null) _setValidation(git, null);
@@ -1012,6 +1019,7 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// `workbench.scm.focus` (upstream `SCMViewPane.focus`): the input (the
   /// shown repository's), or the list where a row is selected.
+  @override
   void focus() => switch ((_selected, _git)) {
     (null, final git?) => _inputFocusOf(git).requestFocus(),
     (null, null) => _inputFocus.requestFocus(),
@@ -2561,6 +2569,7 @@ class IdeScmViewState extends State<IdeScmView>
               saveFileCopyAs(
                 widget.host.files,
                 path,
+                context: context,
               ).then<void>((_) {}, onError: _report),
             ),
           ),

@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import '../platform/data_dir.dart';
 import 'preference_store.dart';
@@ -8,9 +11,12 @@ import 'preference_store.dart';
 /// ([DataDirectory.stateFile]).
 class FilePreferenceStore implements PreferenceStore {
   /// At [path] instead, e.g. under test.
-  FilePreferenceStore([this.path]);
+  FilePreferenceStore([this.path, this.encodeAside = false]);
 
   final String? path;
+
+  /// Made into JSON on another isolate (see [PreferenceStore.file]).
+  final bool encodeAside;
 
   File get _file => File(path ?? DataDirectory.current.stateFile);
 
@@ -32,14 +38,30 @@ class FilePreferenceStore implements PreferenceStore {
   @override
   Future<void> write(Map<String, Object?> preferences) {
     final file = _file;
-    final text = const JsonEncoder.withIndent('  ').convert(preferences);
+    // Copied for the other isolate now, as it is now.
+    final bytes = encodeAside
+        ? _encodeBytesAside(preferences)
+        : Future.value(_encodeBytes(preferences));
+    // Its failure the write's, taken up below.
+    unawaited(bytes.then((_) {}, onError: (_) {}));
     final result = _writing.then((_) async {
       await file.parent.create(recursive: true);
       // Whole or not at all: a crash mid-write leaves the old file.
-      await writeFileAtomically(file, text);
+      await writeBytesAtomically(file, await bytes);
     });
     // The caller learns of a failure; the next write is tried still.
     _writing = result.then((_) {}, onError: (_) {});
     return result;
   }
+
+  /// Apart, for the closure sent to hold nothing else of [write]'s.
+  static Future<Uint8List> _encodeBytesAside(
+    Map<String, Object?> preferences,
+  ) => Isolate.run(() => _encodeBytes(preferences));
+
+  static Uint8List _encodeBytes(Map<String, Object?> preferences) =>
+      utf8.encode(_encode(preferences));
+
+  static String _encode(Map<String, Object?> preferences) =>
+      const JsonEncoder.withIndent('  ').convert(preferences);
 }

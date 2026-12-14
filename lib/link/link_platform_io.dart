@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../platform/data_dir.dart';
+import '../platform/event_log.dart';
 import 'link_platform.dart';
 
 LinkPlatform? currentLinkPlatform() => IoLinkPlatform();
@@ -14,7 +15,9 @@ LinkPlatform? currentLinkPlatform() => IoLinkPlatform();
 /// This machine's: an iroh node, the data folder's `state/mobile.json`.
 class IoLinkPlatform implements LinkPlatform {
   /// The file at [path] instead, e.g. under test.
-  IoLinkPlatform({this.path});
+  IoLinkPlatform({this.path}) {
+    IrohLinkNode.onLog ??= (line) => appEvent('iroh', line);
+  }
 
   final String? path;
 
@@ -56,12 +59,16 @@ class IoLinkPlatform implements LinkPlatform {
     required List<String> relays,
     required int port,
     bool strictPort = false,
+    bool portmap = true,
+    List<String> externalAddrs = const [],
   }) => IrohLinkNode.bind(
     identity: identity,
     relays: relays,
     port: port,
     strictPort: strictPort,
     accept: true,
+    portmap: portmap,
+    externalAddrs: externalAddrs,
   );
 
   @override
@@ -166,6 +173,47 @@ class IoLinkPlatform implements LinkPlatform {
   }
 
   final Map<String, (DateTime, String?)> _branches = {};
+
+  @override
+  Future<(int, Object?)> postJson(Uri url, Map<String, Object?> body) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.postUrl(url)
+        ..headers.contentType = ContentType.json
+        ..add(utf8.encode(jsonEncode(body)));
+      final response = await request.close().timeout(
+        const Duration(seconds: 30),
+      );
+      final text = await response.transform(utf8.decoder).join();
+      Object? json;
+      try {
+        json = text.isEmpty ? null : jsonDecode(text);
+      } on FormatException {
+        json = null;
+      }
+      return (response.statusCode, json);
+    } finally {
+      client.close();
+    }
+  }
+
+  @override
+  Future<bool> probeRelay(String url) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final request = await client.getUrl(Uri.parse('$url/ping'));
+      final response = await request.close().timeout(
+        const Duration(seconds: 10),
+      );
+      await response.drain<void>();
+      return response.statusCode == 200;
+    } on Object {
+      return false;
+    } finally {
+      client.close(force: true);
+    }
+  }
 
   @override
   String? branchOf(String folder) {

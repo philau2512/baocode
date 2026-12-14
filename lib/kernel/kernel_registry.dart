@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
 import 'agent_kernel.dart';
-import 'agy/agy_kernel.dart';
-import 'agy/agy_storage.dart';
 import 'claude_code/claude_code_kernel.dart';
 import '../remote/remote_claude.dart';
 
@@ -21,6 +19,14 @@ abstract final class KernelRegistry {
       start: startClaude,
       readHistory: readClaudeHistory,
       readHistoryPage: readClaudeHistoryPage,
+      readHistoryUntil: (session, {required turns, before, required until}) =>
+          readClaudeHistoryPage(
+            session,
+            turns: turns,
+            before: before,
+            until: until,
+          ),
+      searchEarlierHistory: searchClaudeEarlierHistory,
       readGoal: readClaudeGoal,
       forkSession: forkClaudeSession,
       usageOffBy: () => claudeUsageOffByAt(context.cwd),
@@ -29,16 +35,7 @@ abstract final class KernelRegistry {
     catalog: const ClaudeCatalog(),
   );
 
-  static final KernelDescriptor antigravity = KernelDescriptor(
-    id: 'antigravity',
-    label: 'Antigravity',
-    icon: Icons.auto_awesome_rounded,
-    description: 'Google Antigravity coding agent',
-    catalog: agySessionCatalog,
-    create: (context) => AntigravityKernel(antigravity, context),
-  );
-
-  static List<KernelDescriptor> _all = [claudeCode, antigravity];
+  static List<KernelDescriptor> _all = [claudeCode];
 
   static List<KernelDescriptor> get all => _all;
 

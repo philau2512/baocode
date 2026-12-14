@@ -443,6 +443,49 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets(
+    'non-stoppable running command shows disabled stop button with tooltip and clears onKill',
+    (tester) async {
+      var stopped = false;
+      final files = _Files({'/tmp/daemon.output': 'ready\n'});
+      final task = KernelTask(
+        id: 'daemon',
+        description: 'Run local server daemon',
+        kind: KernelTaskKind.command,
+        status: CommandStatus.running,
+        startedAt: DateTime.now(),
+        stoppable: false,
+        outputFile: '/tmp/daemon.output',
+      );
+      await tester.pumpWidget(
+        _app(
+          TerminalPreview(
+            task: task,
+            files: files,
+            onStop: () => stopped = true,
+          ),
+        ),
+      );
+      await tester.pump();
+      final stopButton = tester.widget<IdeActionButton>(
+        find.ancestor(
+          of: find.byIcon(Codicons.debugStop),
+          matching: find.byType(IdeActionButton),
+        ),
+      );
+      expect(stopButton.onPressed, isNull);
+      expect(
+        stopButton.tooltip,
+        'Cannot stop directly; ask the agent to stop it',
+      );
+      await tester.tap(find.byIcon(Codicons.debugStop));
+      expect(stopped, isFalse);
+      final view = tester.widget<TerminalView>(find.byType(TerminalView));
+      expect(view.onKill, isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   testWidgets('read-only file rows follow code size and interface size', (
     tester,
   ) async {
@@ -1140,6 +1183,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'encoding and language mode are moved out of the preview header into right-click menus',
+    (tester) async {
+      final (:panel, :session, files: _) = await _pumpChat(tester);
+      panel.open(session, const FileOpenRequest('/p/lib/main.dart'));
+      await tester.pumpAndSettle();
+
+      final preview = find.byType(FilePreview);
+      expect(
+        find.descendant(of: preview, matching: find.text('UTF-8')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: preview, matching: find.text('Dart')),
+        findsNothing,
+      );
+
+      // Right-clicking the header bar offers encoding and language mode actions.
+      await tester.tapAt(
+        tester.getCenter(
+          find.descendant(
+            of: preview,
+            matching: find.textContaining('lib/main.dart', findRichText: true),
+          ),
+        ),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Select Encoding (UTF-8)'), findsOneWidget);
+      expect(find.text('Change Language Mode (Dart)'), findsOneWidget);
+    },
+  );
+
   testWidgets('the files page lists the project as the IDE\'s explorer; a '
       'file opens in a tab beside it', (tester) async {
     final (:panel, :session, files: _) = await _pumpChat(
@@ -1645,11 +1722,13 @@ void main() {
   testWidgets('dragging the panel\'s edge past where it goes over the '
       'conversations keeps the panel, and lets the window go', (tester) async {
     final (:panel, :session, files: _) = await _pumpChat(tester);
-    panel.open(session, const FileOpenRequest('/p/lib/main.dart'));
-    // Too narrow for the panel beside the conversations: over them.
+    await tester.pump(AgentSidePanelArea.overlayDelay);
+    // Too narrow for the panel beside the conversations, and asked for:
+    // over them.
     tester.view.physicalSize = const Size(600, 800);
     await tester.pumpAndSettle();
-    await tester.pump(AgentSidePanelArea.overlayDelay);
+    panel.open(session, const FileOpenRequest('/p/lib/main.dart'));
+    await tester.pumpAndSettle();
     expect(_scrim, findsOneWidget);
     final sash = find.byKey(const ValueKey('side-panel-sash'));
     final drag = await tester.startGesture(tester.getCenter(sash));
@@ -1725,12 +1804,71 @@ void main() {
     await tester.pump(AgentSidePanelArea.overlayDelay * 2);
     expect(_scrim, findsNothing);
 
-    // Short for longer: over them.
+    // Short for longer: out of their way.
     tester.view.physicalSize = const Size(600, 800);
     await tester.pump();
     expect(_scrim, findsNothing);
+    expect(find.byType(AgentSidePanelView), findsOneWidget);
     await tester.pump(AgentSidePanelArea.overlayDelay);
+    await tester.pump();
+    expect(_scrim, findsNothing);
+    expect(find.byType(AgentSidePanelView), findsNothing);
+    expect(panel.gaveWay(), isTrue);
+  });
+
+  // #1150: the window made narrow (beside a browser, say), the conversation
+  // has it all; made wide again, the panel is back.
+  testWidgets('the window made too narrow for it, the panel gives way to the '
+      'conversations, and is back as it widens', (tester) async {
+    final (:panel, :session, files: _) = await _pumpChat(tester);
+    panel.showSection(session, SidePanelSection.changes);
+    await tester.pumpAndSettle();
+    await tester.pump(AgentSidePanelArea.overlayDelay);
+    expect(find.byType(AgentSidePanelView), findsOneWidget);
+
+    tester.view.physicalSize = const Size(600, 800);
+    await tester.pumpAndSettle();
+    expect(_scrim, findsNothing);
+    expect(find.byType(AgentSidePanelView), findsNothing);
+    expect(tester.getSize(find.byType(ChatScreen)).width, 600);
+    // Shown still, as kept; out of the way meanwhile, as its toggles have
+    // it.
+    expect(panel.shown, isTrue);
+    expect(panel.gaveWay(), isTrue);
+
+    tester.view.physicalSize = const Size(1600, 800);
+    await tester.pumpAndSettle();
+    expect(find.byType(AgentSidePanelView), findsOneWidget);
+    expect(_scrim, findsNothing);
+    expect(panel.gaveWay(), isFalse);
+    expect(panel.tabsOf(session).section, SidePanelSection.changes);
+  });
+
+  testWidgets('given way, the panel asked for again is over the '
+      'conversations; closed, it is not back as the window widens', (
+    tester,
+  ) async {
+    final (:panel, session: _, files: _) = await _pumpChat(tester);
+    panel.show();
+    await tester.pumpAndSettle();
+    await tester.pump(AgentSidePanelArea.overlayDelay);
+    tester.view.physicalSize = const Size(600, 800);
+    await tester.pumpAndSettle();
+    expect(panel.gaveWay(), isTrue);
+
+    panel.show();
+    await tester.pumpAndSettle();
     expect(_scrim, findsOneWidget);
+    expect(find.byType(AgentSidePanelView), findsOneWidget);
+    expect(panel.gaveWay(), isFalse);
+
+    await tester.tapAt(const Offset(10, 400));
+    await tester.pumpAndSettle();
+    expect(panel.shown, isFalse);
+    expect(find.byType(AgentSidePanelView), findsNothing);
+    tester.view.physicalSize = const Size(1600, 800);
+    await tester.pumpAndSettle();
+    expect(find.byType(AgentSidePanelView), findsNothing);
   });
 
   testWidgets('shown where the room is short for good, the panel is over '
@@ -2125,6 +2263,51 @@ void main() {
     );
   });
 
+  testWidgets(
+    'the files\' Open in Terminal starts one in the file\'s folder, on '
+    'the terminal page (#1262)',
+    (tester) async {
+      final started = <FakePty>[];
+      final terminals = TerminalService(
+        root: '/p',
+        backend: fakeTerminalBackend(started),
+      );
+      addTearDown(terminals.dispose);
+      final (:panel, :session, files: _) = await _pumpChat(
+        tester,
+        texts: {'/p/a.dart': 'alpha'},
+        terminals: terminals,
+      );
+      panel.showSection(session, SidePanelSection.files);
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(
+        tester.getCenter(
+          find.descendant(
+            of: find.byType(IdeExplorer),
+            matching: find.text('a.dart'),
+          ),
+        ),
+        buttons: kSecondaryMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open in Terminal'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump();
+
+      final shell = terminals.instances.single;
+      expect(started.single.launch!.workingDirectory, '/p');
+      expect(panel.tabsOf(session).section, SidePanelSection.terminal);
+      expect(panel.tabsOf(session).terminal, shell);
+      expect(
+        tester.widget<TerminalView>(find.byType(TerminalView)).instance,
+        shell,
+      );
+    },
+  );
+
   testWidgets('section keys open the right page and the IDE has no rail', (
     tester,
   ) async {
@@ -2371,6 +2554,50 @@ void main() {
     expect(tabs.active, isNull);
     expect(tabs.section, SidePanelSection.files);
     expect(find.text('Select a file to preview it'), findsOneWidget);
+  });
+
+  testWidgets('a file closed and opened again shows where it was left, on '
+      'the next run too; lines asked for show over it', (tester) async {
+    const path = '/p/lib/long.dart';
+    final (:panel, :session, files: _) = await _pumpChat(
+      tester,
+      texts: {path: _lines(400, 'long line')},
+    );
+    final editor = find.descendant(
+      of: find.byType(FilePreview),
+      matching: find.byType(IdeCodeEditor),
+    );
+    int? top() =>
+        tester.state<IdeCodeEditorState>(editor).view?.viewState?.firstLine;
+    Future<void> reopen([FileLineRange? range]) async {
+      panel.close(session, panel.tabsOf(session).active!);
+      await tester.pumpAndSettle();
+      expect(editor, findsNothing);
+      panel.open(session, FileOpenRequest(path, range: range));
+      await tester.pumpAndSettle();
+    }
+
+    panel.open(session, const FileOpenRequest(path));
+    await tester.pumpAndSettle();
+    expect(top(), 1);
+    tester.binding.handlePointerEvent(
+      PointerScrollEvent(
+        position: tester.getCenter(editor),
+        scrollDelta: const Offset(0, 3000),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scrolled = top()!;
+    expect(scrolled, greaterThan(50));
+
+    await reopen();
+    expect(top(), scrolled);
+    final next = AgentSidePanel(state: panel.toJson());
+    addTearDown(next.dispose);
+    expect(next.viewStateOf(path).editor?.firstLine, scrolled);
+
+    await reopen(const FileLineRange(5));
+    expect(top(), lessThan(5));
   });
 
   testWidgets('a link to a file in the project opens it in the side panel, '
@@ -2989,6 +3216,109 @@ void main() {
     await dragFrom(tester.getCenter(find.byType(IslandTab).first));
     expect(drags, 1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets(
+    'opening a file with line number smoothly scrolls and plays breathing border',
+    (tester) async {
+      const path = '/p/lib/long.dart';
+      final (:panel, :session, files: _) = await _pumpChat(
+        tester,
+        texts: {path: _lines(200, 'code line')},
+      );
+      panel.open(
+        session,
+        const FileOpenRequest(path, range: FileLineRange(80)),
+      );
+      // Let file read + first layout frame complete and start smooth reveal.
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      final editor = find.descendant(
+        of: find.byType(FilePreview),
+        matching: find.byType(IdeCodeEditor),
+      );
+      final view = tester.state<IdeCodeEditorState>(editor).view!;
+      expect(view.revealPulseLines, (first: 80, last: 80));
+
+      // Scroll glides smoothly rather than teleporting instantaneously.
+      await tester.pump(const Duration(milliseconds: 60));
+      final mid = view.scrollOffset.dy;
+      expect(mid, greaterThan(0));
+      await tester.pumpAndSettle();
+      final at80 = view.scrollOffset.dy;
+      expect(at80, greaterThan(mid));
+      // Stays highlighted after breathing settles, until user interacts.
+      expect(view.revealPulseLines, (first: 80, last: 80));
+
+      // Opening another line range in the already-open file smoothly glides & pulses again.
+      panel.open(
+        session,
+        const FileOpenRequest(path, range: FileLineRange(20, 24)),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(view.revealPulseLines, (first: 20, last: 24));
+      await tester.pump(const Duration(milliseconds: 60));
+      final backMid = view.scrollOffset.dy;
+      expect(backMid, lessThan(at80));
+      await tester.pumpAndSettle();
+      expect(view.scrollOffset.dy, lessThan(backMid));
+      expect(view.revealPulseLines, (first: 20, last: 24));
+
+      // Clicking the editor immediately dismisses the highlight.
+      await tester.tapAt(tester.getCenter(editor));
+      await tester.pump();
+      expect(view.revealPulseLines, isNull);
+    },
+  );
+
+  testWidgets(
+    'opening a markdown file with line range smoothly scrolls and pulses target lines',
+    (tester) async {
+      const path = '/p/docs/guide.md';
+      final (:panel, :session, files: _) = await _pumpChat(
+        tester,
+        texts: {path: _lines(120, 'Paragraph line')},
+      );
+      panel.open(
+        session,
+        const FileOpenRequest(path, range: FileLineRange(36, 42)),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      final mdFinder = find.descendant(
+        of: find.byType(FilePreview),
+        matching: find.byType(MarkdownEditor),
+      );
+      final mdEditor = tester.state<MarkdownEditorState>(mdFinder);
+      expect(mdEditor.revealPulseLines, (first: 35, last: 41));
+      await tester.pumpAndSettle();
+      expect(mdEditor.revealPulseLines, (first: 35, last: 41));
+
+      // Jumping to another range in the same markdown preview reuses its state and pulses again.
+      panel.open(
+        session,
+        const FileOpenRequest(path, range: FileLineRange(80, 82)),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(
+        identical(mdEditor, tester.state<MarkdownEditorState>(mdFinder)),
+        isTrue,
+      );
+      expect(mdEditor.revealPulseLines, (first: 79, last: 81));
+      await tester.pumpAndSettle();
+      expect(mdEditor.revealPulseLines, (first: 79, last: 81));
+
+      // Clicking the markdown preview immediately clears the highlight.
+      await tester.tapAt(tester.getCenter(mdFinder));
+      await tester.pump();
+      expect(mdEditor.revealPulseLines, isNull);
+    },
+  );
 }
 
 /// A conversation the kernel has given its id.

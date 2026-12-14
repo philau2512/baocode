@@ -5,6 +5,11 @@ import 'usage_capture.dart';
 import 'usage_record.dart';
 import 'usage_trace.dart';
 
+typedef ClaudeQuotaReading = ({
+  Map<String, double> utilization,
+  Map<String, DateTime> resetsAt,
+});
+
 /// Claude Code's own calls (as it is logged in: a Claude plan, or
 /// Anthropic's API), which go to Anthropic without the model proxy: each
 /// read from what the CLI prints of it, for the [UsageLedger] as the
@@ -62,7 +67,7 @@ class ClaudeUsageMeter {
   String? providerName;
 
   /// The plan's limits as last told, by window (`five_hour`: 0 to 1).
-  final Map<String, double> Function()? quota;
+  final ClaudeQuotaReading Function()? quota;
 
   final DateTime Function() _clock;
 
@@ -79,7 +84,7 @@ class ClaudeUsageMeter {
 
   /// Those done but seen only whole, kept at the turn's end, their output
   /// made up then; with what they were then.
-  final List<({_Call call, bool compacted, Map<String, double>? quota})> _held =
+  final List<({_Call call, bool compacted, ClaudeQuotaReading? quota})> _held =
       [];
 
   /// The subagents started (the Agent tool's calls), by the call's id.
@@ -94,6 +99,27 @@ class ClaudeUsageMeter {
     _requestedAt = _clock();
     _syncUnderway();
   }
+
+  /// The main request whose usage fills the current context, kept after
+  /// the call closes so a late duplicate cannot restore provisional usage.
+  _Call? _contextCall;
+
+  /// The request owning [mainContextTokens], for rejecting stale async replies.
+  Object? get mainContextRequest => _contextCall;
+
+  /// The main agent's latest usable request: its input and output as the
+  /// merged usage tells them. A streamed request waits for its stop event,
+  /// so a provisional snapshot cannot make the current context jump.
+  int? get mainContextTokens {
+    final call = _contextCall;
+    if (call == null || call.usage.total == 0) return null;
+    if (call.streamed && !call.usageFinal) return null;
+    return call.usage.total;
+  }
+
+  /// Forgets the model's total after the context changes or the CLI's own
+  /// completed count supersedes it. The next request starts a new snapshot.
+  void clearContext() => _contextCall = null;
 
   void receive(Map<String, Object?> message) {
     final parent = message['parent_tool_use_id'] as String?;
@@ -224,6 +250,7 @@ class ClaudeUsageMeter {
         _requestedAt = _clock();
       case 'compact_boundary':
         _compacted = true;
+        clearContext();
       // A request that failed, to be tried again: kept as failed.
       case 'api_retry':
         final now = _clock();
@@ -255,6 +282,16 @@ class ClaudeUsageMeter {
         final message = _map(event['message']);
         final id = message['id'] as String?;
         if (id == null || _kept.contains(id)) return;
+        // Its agent's one before, cut off (an error, asked again): done.
+        // Left open, it would take this one's events, and the context
+        // shown would wait on it for the rest of the turn (#971).
+        for (
+          var stale = _streaming(parent);
+          stale != null;
+          stale = _streaming(parent)
+        ) {
+          _close(stale.id);
+        }
         final now = _clock();
         // Its asking known for the main agent's only.
         final asked = parent == null ? _requestedAt : null;
@@ -266,6 +303,7 @@ class ClaudeUsageMeter {
           ..events = tracing?.call() ?? false ? StringBuffer() : null
           ..usage.take(_map(message['usage']))
           ..event(event);
+        if (parent == null) _contextCall = _open[id];
       case 'content_block_start':
         final call = _streaming(parent)?..event(event);
         final block = _map(event['content_block']);
@@ -281,12 +319,18 @@ class ClaudeUsageMeter {
         call.usage.take(_map(event['usage']));
         if (_map(event['delta'])['stop_reason'] case final String reason) {
           call.stopReason = reason;
+          if (parent == null && identical(call, _contextCall)) {
+            call.usageFinal = true;
+          }
         }
       case 'content_block_stop':
         _streaming(parent)?.event(event);
       case 'message_stop':
         if (_streaming(parent) case final call?) {
           call.event(event);
+          if (parent == null && identical(call, _contextCall)) {
+            call.usageFinal = true;
+          }
           _close(call.id);
         }
     }
@@ -328,8 +372,14 @@ class ClaudeUsageMeter {
       }
     }
     final id = body['id'] as String?;
-    if (id == null || _kept.contains(id)) return;
+    if (id == null) return;
     final usage = _map(body['usage']);
+    if (_kept.contains(id)) {
+      final call = _contextCall;
+      if (parent != null || call == null || call.id != id) return;
+      _takeAssistantUsage(call, usage, body['stop_reason'] as String?);
+      return;
+    }
     var call = _open[id];
     if (call == null) {
       // None at all: one of the CLI's own (an API error), not the model's.
@@ -340,12 +390,35 @@ class ClaudeUsageMeter {
         ..model = body['model'] as String? ?? _model
         ..events = tracing?.call() ?? false ? StringBuffer() : null;
     }
+    if (parent == null) _contextCall = call;
     // Seen only whole: its messages (a block each) as they came.
     if (!call.streamed) call.events?.writeln(jsonEncode(body));
-    call.usage.take(usage);
-    if (body['stop_reason'] case final String reason) call.stopReason = reason;
+    _takeAssistantUsage(call, usage, body['stop_reason'] as String?);
     for (final block in blocks) {
       call.tool(block['name'] as String?, block['id'] as String?);
+    }
+  }
+
+  /// A whole assistant message refines a call. Once the main request is
+  /// final, only advancing usage fields refine its context: a stop reason
+  /// says the message is complete, not that its usage is newer.
+  void _takeAssistantUsage(
+    _Call call,
+    Map<String, Object?> usage,
+    String? stopReason,
+  ) {
+    final context = identical(call, _contextCall);
+    bool advances(String key, int was) => (_int(usage[key]) ?? 0) > was;
+    if (!context ||
+        !call.usageFinal ||
+        advances('output_tokens', call.usage.output) ||
+        advances('cache_read_input_tokens', call.usage.cacheRead) ||
+        advances('cache_creation_input_tokens', call.usage.cacheWrite)) {
+      call.usage.take(usage);
+    }
+    if (stopReason != null) {
+      call.stopReason = stopReason;
+      if (context) call.usageFinal = true;
     }
   }
 
@@ -376,7 +449,7 @@ class ClaudeUsageMeter {
   void _keep(
     _Call call, {
     required bool compacted,
-    Map<String, double>? quota,
+    ClaudeQuotaReading? quota,
     int more = 0,
   }) {
     final events = call.events;
@@ -404,7 +477,7 @@ class ClaudeUsageMeter {
   UsageCall _build(
     _Call call, {
     required bool compacted,
-    Map<String, double>? quota,
+    ClaudeQuotaReading? quota,
     int more = 0,
     String? traceId,
   }) {
@@ -444,7 +517,8 @@ class ClaudeUsageMeter {
       cacheWriteLong: tokens.cacheWriteLong,
       stopReason: call.stopReason,
       toolCalls: call.tools,
-      quota: quota ?? const {},
+      quota: quota?.utilization ?? const {},
+      quotaResetsAt: quota?.resetsAt ?? const {},
       traceId: traceId,
     );
   }
@@ -582,7 +656,10 @@ class ClaudeUsageMeter {
   }
 
   UsageCall _stamp(UsageCall call) => switch (quota?.call()) {
-    final quota? when quota.isNotEmpty => call.withQuota(quota),
+    final quota? when quota.utilization.isNotEmpty => call.withQuota(
+      quota.utilization,
+      quota.resetsAt,
+    ),
     _ => call,
   };
 
@@ -617,6 +694,9 @@ class _Call {
   Duration? headers;
   Duration? firstToken;
   String? stopReason;
+
+  /// Complete enough for the current context, not a provisional snapshot.
+  bool usageFinal = false;
   final _Tokens usage = _Tokens();
   final Map<String, int> tools = {};
 

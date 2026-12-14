@@ -3,7 +3,8 @@
 // (`publisher.name-version/` folders listed in `extensions.json`), so the
 // folder is VS Code's as much as BaoCode's. No extension code runs: their
 // `contributes.themes`, `iconThemes`, `colors` and `icons` apply to the
-// workbench ([apply]).
+// workbench ([apply]), and their `contributes.languages`/`grammars` go to
+// the editor's TextMate highlighting ([ExtensionLanguages]).
 
 import 'dart:async';
 import 'dart:convert';
@@ -16,9 +17,11 @@ import '../settings/user_settings.dart';
 import '../theme/file_icon_theme.dart';
 import '../theme/icon_registry.dart';
 import '../theme/workbench_theme.dart';
+import 'adapters/theme_extension_adapter.dart';
 import 'capabilities/capability_analysis.dart';
 import 'gallery/extension_management_backend.dart';
 import 'gallery/open_vsx_client.dart';
+import 'languages/extension_languages.dart';
 import 'ui/extensions_model.dart';
 import 'vsix/extension_files.dart';
 import 'vsix/vsix_reader.dart';
@@ -44,7 +47,9 @@ class ThemeExtensions
     required this.gallery,
     required this.enablement,
     this.locale,
-  });
+    ThemeExtensionAdapterRegistry? adapters,
+    this.languages,
+  }) : adapters = adapters ?? ThemeExtensionAdapterRegistry.instance;
 
   /// Those of the data folder [dataDirectory]: `extensions/`, the Open VSX
   /// cache in `cache/open-vsx/` and what is disabled in
@@ -66,6 +71,7 @@ class ThemeExtensions
       ),
     ),
     locale: locale,
+    languages: ExtensionLanguages(),
   );
 
   /// `<data>/extensions/`.
@@ -79,6 +85,13 @@ class ThemeExtensions
 
   /// For localized manifests (`zh-cn`): the themes' labels.
   final String? locale;
+
+  /// Pluggable adapters translating extension settings into theme overrides.
+  final ThemeExtensionAdapterRegistry adapters;
+
+  /// Reads the enabled extensions' `contributes.languages`/`grammars` into
+  /// the editor's highlighting ([apply]); null leaves them alone.
+  final ExtensionLanguages? languages;
 
   static const _disabledKey = 'extensionsIdentifiers/disabled';
 
@@ -193,9 +206,11 @@ class ThemeExtensions
     final manifest = package.manifest;
     final String folder;
     try {
-      if (!hasThemes(manifest)) {
+      if (!analyzeExtensionCapabilities(manifest, adapters: adapters)
+          .installable) {
         throw ThemeExtensionException(
-          '${manifest.id} has no color theme or file icon theme',
+          '${manifest.id} has no color theme, file icon theme or language '
+          'grammar',
         );
       }
       folder = p.join(directory, manifest.installFolderName);
@@ -352,9 +367,19 @@ class ThemeExtensions
         contributions('iconThemes'),
       ),
     ]);
+    await languages?.apply([
+      for (final (:id, :location, :contributes) in manifests)
+        (
+          id: id,
+          folder: location,
+          contributes: contributes.cast<String, Object?>(),
+        ),
+    ]);
   }
 
   UserSettings? _settings;
+  UserSettings? _themeSettings;
+  WorkbenchThemeService? _themes;
 
   /// Follows [settings]' `workbench.iconTheme` with the file icon theme in
   /// use.
@@ -363,6 +388,36 @@ class ThemeExtensions
     _settings = settings..addListener(_followIconTheme);
     _followIconTheme();
   }
+
+  /// Follows [settings] (`workbench.colorCustomizations`,
+  /// `editor.tokenColorCustomizations`, and adapter-specific keys such as
+  /// `catppuccin.*`) and applies them as overrides on [themes].
+  void followThemeSettings(
+    UserSettings settings,
+    WorkbenchThemeService themes,
+  ) {
+    if (_themeSettings != null) return;
+    _themeSettings = settings..addListener(_refreshThemeCustomizations);
+    _themes = themes
+      ..customizationsResolver = (theme) {
+        final values = settings.values;
+        final adapterOverrides = adapters.resolve(
+          extensionId: theme.extensionId,
+          themeId: theme.settingsId,
+          themeLabel: theme.label,
+          settings: values,
+        );
+        final userOverrides = ThemeCustomizations.fromUserSettings(
+          values,
+          themeId: theme.settingsId,
+          themeLabel: theme.label,
+        );
+        return adapterOverrides.merge(userOverrides);
+      };
+    themes.refreshCustomizations();
+  }
+
+  void _refreshThemeCustomizations() => _themes?.refreshCustomizations();
 
   void _followIconTheme() => unawaited(
     FileIconThemeService.instance.select(
@@ -375,6 +430,11 @@ class ThemeExtensions
 
   Future<void> dispose() async {
     _settings?.removeListener(_followIconTheme);
+    _settings = null;
+    _themeSettings?.removeListener(_refreshThemeCustomizations);
+    _themeSettings = null;
+    _themes?.customizationsResolver = null;
+    _themes = null;
     model.dispose();
     await _changes.close();
     await enablement.dispose();

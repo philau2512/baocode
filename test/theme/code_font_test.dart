@@ -1,6 +1,8 @@
+import 'package:baocode/ide/terminal/terminal_render_metrics.dart';
 import 'package:baocode/ide/terminal/terminal_render_theme.dart';
 import 'package:baocode/theme/app_theme.dart';
 import 'package:baocode/theme/code_font.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,6 +61,8 @@ void main() {
 
   test('the code style: the family, its fallbacks and the size; ligatures '
       'come with it', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
     CodeFont.families.value = ['Iosevka', 'Menlo'];
     CodeFont.size.value = 16;
     final style = AppFonts.codeStyle(13);
@@ -69,6 +73,42 @@ void main() {
     CodeFont.ligatures.value = false;
     expect(AppFonts.codeStyle(13).fontFeatures, isNotNull);
   });
+
+  test(
+    'Linux code and terminal share an explicit monospace fallback stack',
+    () {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      const systemFamilies = [
+        'DejaVu Sans Mono',
+        'Liberation Mono',
+        'Noto Sans Mono',
+        'monospace',
+      ];
+
+      for (final configured in [
+        CodeFont.defaultFamilies,
+        ['Custom Font', 'Custom Fallback'],
+      ]) {
+        CodeFont.families.value = configured;
+        final style = AppFonts.codeStyle(13);
+        expect(style.fontFamily, configured.first);
+        expect(style.fontFamilyFallback, [
+          ...configured.skip(1),
+          ...systemFamilies,
+        ]);
+        expect(
+          AppFonts.uiCodeStyle(13).fontFamilyFallback,
+          style.fontFamilyFallback,
+        );
+        expect(parseFontFamilies(vscodeTerminalFontFamily()), [
+          ...configured,
+          ...systemFamilies,
+        ]);
+        expect(CodeFont.families.value, configured);
+      }
+    },
+  );
 
   test('ligatures are on unless settings.json says off, and off turns '
       'their features off', () {
@@ -125,13 +165,36 @@ void main() {
     values[CodeFont.sizeSettingKey] = 18;
     values[CodeFont.ligaturesSettingKey] = false;
     values[CodeFont.uiScaleSettingKey] = 150;
+    values[CodeFont.uiFontSettingKey] = 'Inter';
+    values[CodeFont.chatFontSizeSettingKey] = 15;
     values[CodeFont.terminalSizeSettingKey] = 15;
     settings.value++;
     expect(CodeFont.families.value, ['Iosevka']);
     expect(CodeFont.size.value, 18);
     expect(CodeFont.ligatures.value, isFalse);
     expect(CodeFont.uiScale.value, 150);
+    expect(CodeFont.uiFontFamily.value, 'Inter');
+    expect(CodeFont.chatFontSize.value, 15);
     expect(CodeFont.terminalSize.value, 15);
     settings.dispose();
+  });
+
+  test('parseChatFontSize and chatFontSizeSetting clamp and omit default', () {
+    expect(CodeFont.parseChatFontSize(null), CodeFont.defaultChatFontSize);
+    expect(CodeFont.parseChatFontSize(6), CodeFont.chatFontSizeSteps.first);
+    expect(CodeFont.parseChatFontSize(30), CodeFont.chatFontSizeSteps.last);
+    expect(CodeFont.parseChatFontSize(15), 15);
+    expect(CodeFont.chatFontSizeSetting(CodeFont.defaultChatFontSize), isNull);
+    expect(CodeFont.chatFontSizeSetting(15), 15);
+  });
+
+  test('parseUiFontFamily and uiFontFamilySetting handle defaults and quotes', () {
+    expect(CodeFont.parseUiFontFamily(null), isNull);
+    expect(CodeFont.parseUiFontFamily('   '), isNull);
+    expect(CodeFont.parseUiFontFamily('"Inter"'), 'Inter');
+    expect(CodeFont.parseUiFontFamily("'Segoe UI Variable'"), 'Segoe UI Variable');
+    expect(CodeFont.uiFontFamilySetting(null), isNull);
+    expect(CodeFont.uiFontFamilySetting(''), isNull);
+    expect(CodeFont.uiFontFamilySetting('Inter'), 'Inter');
   });
 }

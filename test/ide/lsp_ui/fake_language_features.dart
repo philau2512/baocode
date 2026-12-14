@@ -23,9 +23,10 @@ class FakeLanguageFeatures extends ChangeNotifier implements LanguageFeatures {
   final List<(LspCommand, String?)> executed = [];
   final List<String> retried = [];
   final List<String> installed = [];
+  final List<String> stopped = [];
   final Map<String, List<LanguageServerStatus>> statuses = {};
 
-  LspHover? Function(String path, LspPosition position)? onHover;
+  FutureOr<LspHover?> Function(String path, LspPosition position)? onHover;
   FutureOr<List<LspLocation>> Function(String path, LspPosition position)?
   onDefinition;
   List<LspLocation> Function(String path, LspPosition position)?
@@ -62,6 +63,8 @@ class FakeLanguageFeatures extends ChangeNotifier implements LanguageFeatures {
   Future<void> Function(String serverId)? onInstall;
 
   final _workspaceEdits = StreamController<LspApplyEditRequest>.broadcast();
+  final _serverMessages = StreamController<LspServerMessage>.broadcast();
+  final Map<String, List<String>> logs = {};
 
   void setDiagnostics(String path, List<LspDiagnostic> list) {
     diagnostics[path] = list;
@@ -265,11 +268,21 @@ class FakeLanguageFeatures extends ChangeNotifier implements LanguageFeatures {
   Stream<LspApplyEditRequest> get workspaceEdits => _workspaceEdits.stream;
 
   @override
+  Stream<LspServerMessage> get serverMessages => _serverMessages.stream;
+
+  void emitServerMessage(LspServerMessage message) =>
+      _serverMessages.add(message);
+
+  @override
   Listenable get progressChanges => this;
 
   @override
   List<LanguageServerStatus> statusFor(String path) =>
       statuses[path] ?? const [];
+
+  @override
+  List<String> logFor(String serverId, {String? path}) =>
+      logs[serverId] ?? const [];
 
   @override
   void retry(String serverId, {String? path}) => retried.add(serverId);
@@ -281,10 +294,46 @@ class FakeLanguageFeatures extends ChangeNotifier implements LanguageFeatures {
   }
 
   @override
+  Future<void> stop(String serverId) async => stopped.add(serverId);
+
+  @override
   void dispose() {
     unawaited(_workspaceEdits.close());
+    unawaited(_serverMessages.close());
     super.dispose();
   }
+}
+
+/// A language server with read-only library source, without host file reads.
+class FakeVirtualLanguageFeatures extends FakeLanguageFeatures
+    implements LanguageVirtualDocuments {
+  FakeVirtualLanguageFeatures(this.sources, {super.supported});
+
+  final Map<LspVirtualDocument, String> sources;
+
+  @override
+  LspVirtualDocument? virtualDocumentFor(String path) =>
+      sources.keys.where((source) => source.path == path).firstOrNull;
+
+  @override
+  int virtualDocumentVersion(String path) => 0;
+
+  @override
+  Future<LspVirtualDocumentContent> readVirtualDocument(String path) async {
+    _record('readVirtualDocument', path);
+    final source = virtualDocumentFor(path);
+    if (source == null) throw StateError('Unknown source: $path');
+    return LspVirtualDocumentContent(sources[source]!, 0);
+  }
+
+  @override
+  Stream<String> get virtualDocumentChanges => const Stream.empty();
+
+  @override
+  void openVirtualDocument(String path, LspVirtualDocumentContent content) {}
+
+  @override
+  void closeVirtualDocument(String path) {}
 }
 
 /// A zero-based range on one line.

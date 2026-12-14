@@ -3,6 +3,7 @@ import 'package:bao_remote/client.dart'
 import 'package:flutter/material.dart';
 
 import '../chat/panels/health_banner.dart';
+import '../chat/panels/panel_card.dart' show DockRadius;
 import '../ide/ide_status_bar.dart';
 import '../kernel/claude_code/claude_install_progress.dart';
 import '../kernel/kernel_types.dart';
@@ -59,6 +60,23 @@ class SshStatusIndicator implements IdeRemoteIndicator {
         onTapRect: onChoose,
       );
     }
+    if (host.installingAgy case final installing?
+        when host.state == SshHostState.connected) {
+      return IdeStatusBarItem(
+        switch (installing.fraction) {
+          final fraction? => l10n.remoteStatusInstallingAgy(
+            kind,
+            name,
+            (fraction * 100).round(),
+          ),
+          // Its size not known yet: no 0% for what is under way.
+          null => l10n.remoteStatusInstallingAgyUnsized(kind, name),
+        },
+        icon: Codicons.sync,
+        tooltip: tooltip(agyInstallText(l10n, name, installing)),
+        onTapRect: onChoose,
+      );
+    }
     return switch (host.state) {
       SshHostState.connected => IdeStatusBarItem(
         l10n.remoteStatus(kind, name),
@@ -81,15 +99,21 @@ class SshStatusIndicator implements IdeRemoteIndicator {
         onTapRect: onChoose,
       ),
       SshHostState.reconnecting => IdeStatusBarItem(
-        l10n.remoteStatusReconnecting(kind, name),
-        icon: Codicons.sync,
+        host.down
+            ? l10n.remoteStatusDown(kind, name)
+            : l10n.remoteStatusReconnecting(kind, name),
+        icon: host.down ? Codicons.debugDisconnect : Codicons.sync,
         // The session there kept, or gone too.
         tooltip: tooltip(
-          host.client != null
-              ? l10n.remoteStatusTooltipResuming(name)
-              : l10n.remoteStatusTooltipLost(name),
+          [
+            host.client != null
+                ? l10n.remoteStatusTooltipResuming(name)
+                : l10n.remoteStatusTooltipLost(name),
+            if (host.down) ?sshErrorText(host.error, l10n).$1,
+          ].join('\n'),
         ),
         onTapRect: onChoose,
+        color: host.down ? themeColors['errorForeground'] : null,
       ),
       SshHostState.failed || SshHostState.idle => IdeStatusBarItem(
         l10n.remoteStatusFailed(kind, name),
@@ -138,9 +162,26 @@ String claudeInstallText(
       : l10n.remoteInstallingClaudeProgress(host, percent);
 }
 
-/// Over the composer while Claude Code is being installed for the agent
-/// to start: on a remote project's host, or downloaded for this machine
-/// (see LocalClaude). Nothing otherwise.
+/// What installing Antigravity CLI on [host] is doing, for the user.
+String agyInstallText(
+  AppLocalizations l10n,
+  String host,
+  ClaudeInstallProgress progress,
+) {
+  host = RemoteLocation.hostName(host);
+  final percent = switch (progress.fraction) {
+    final fraction? => (fraction * 100).round(),
+    null => null,
+  };
+  if (percent == null) return l10n.remoteInstallingAgy(host);
+  return progress.uploading
+      ? l10n.remoteUploadingAgy(host, percent)
+      : l10n.remoteInstallingAgyProgress(host, percent);
+}
+
+/// Over the composer while Claude Code or Antigravity CLI is being installed
+/// for the agent to start: on a remote project's host, or downloaded for this
+/// machine (see LocalClaude). Nothing otherwise.
 class ClaudeInstallBanner extends StatelessWidget {
   const ClaudeInstallBanner({
     super.key,
@@ -202,10 +243,10 @@ class _InstallCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 11),
         decoration: BoxDecoration(
           color: themeColors['editorWidget.background'],
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(DockRadius.interactive),
           border: Border.all(color: themeColors['editorWidget.border']),
         ),
         child: Column(
@@ -235,9 +276,9 @@ class _InstallCard extends StatelessWidget {
   }
 }
 
-/// Over a remote project's composer while its host cannot be reached (and
-/// is not being tried again by itself): why, with a way to try again.
-/// Nothing otherwise.
+/// Over a remote project's composer while its host cannot be reached
+/// ([SshHost.down]: failed, or lost and not back for a while, what is sent
+/// meanwhile waiting): why, with a way to try again now. Nothing otherwise.
 class SshHostBanner extends StatelessWidget {
   const SshHostBanner({super.key, required this.location, this.hosts});
 
@@ -255,18 +296,29 @@ class SshHostBanner extends StatelessWidget {
     return ListenableBuilder(
       listenable: host,
       builder: (context, _) {
-        if (host.state != SshHostState.failed) return const SizedBox.shrink();
+        if (!host.down) return const SizedBox.shrink();
         final (message, detail) = sshErrorText(host.error, context.l10n);
+        final hostName = RemoteLocation.hostName(name);
+        // Lost: being tried again, and what is sent waits, said first; why
+        // under Details.
+        final lost = host.state != SshHostState.failed;
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: HealthBanner(
             health: KernelHealth(
               KernelHealthStatus.failed,
-              message: [
-                context.l10n.remoteConnectFailed(RemoteLocation.hostName(name)),
-                ?message,
-              ].join(': '),
-              detail: detail,
+              message: lost
+                  ? context.l10n.remoteConnectionLost(hostName)
+                  : [
+                      context.l10n.remoteConnectFailed(hostName),
+                      ?message,
+                    ].join(': '),
+              detail: lost
+                  ? switch ([?message, ?detail]) {
+                      [] => null,
+                      final lines => lines.join('\n'),
+                    }
+                  : detail,
             ),
             kernelName: name,
             onRetry: () => host.reconnect().ignore(),
@@ -288,6 +340,9 @@ class SshHostBanner extends StatelessWidget {
           SshFailure.authentication
               when message == SshLauncher.cancelledMessage =>
             l10n.remoteFailCancelled,
+          SshFailure.authentication
+              when message == SshLauncher.interactionRequiredMessage =>
+            l10n.remoteFailSignInRequired,
           // Its own says what to do on an ssh too old to ask.
           SshFailure.authentication when !message.contains('OpenSSH 8.4') =>
             l10n.remoteFailAuth,

@@ -98,6 +98,73 @@ void main() {
     expect(added, 1);
   });
 
+  testWidgets('a project\'s folder is a workspace\'s while folders are '
+      'added to it, its own first and not taken out; theirs alone again '
+      'without', (tester) async {
+    final own = FakeGit(testRoot);
+    final api = FakeGit(inRoot('api'));
+    final removed = <String>[];
+    var added = 0;
+    final workspace = await pumpWorkbench(
+      tester,
+      _files,
+      git: own.repository(),
+      gitOf: (_) => api.repository(),
+      projectFolder: true,
+      project: _web,
+      onAddFolder: () => added++,
+      onRemoveFolder: removed.add,
+    );
+    await tester.pumpAndSettle();
+    final git = workspace.git;
+    expect(workspace.isMultiRoot, isFalse);
+    expect(find.text('web (Workspace)'), findsNothing);
+    expect(find.text('site'), findsOneWidget);
+    // A folder is added from the empty space below its rows.
+    final explorer = tester.getRect(find.byType(IdeExplorer));
+    await tester.tapAt(
+      Offset(explorer.center.dx, explorer.bottom - 20),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add Folder to Workspace…'));
+    await tester.pumpAndSettle();
+    expect(added, 1);
+
+    workspace.roots = [testRoot, inRoot('api')];
+    await tester.pumpAndSettle();
+    expect(workspace.isMultiRoot, isTrue);
+    expect(find.text('web (Workspace)'), findsOneWidget);
+    // Its own repository is the first of its folders'.
+    expect(identical(workspace.repositories.first.$2, git), isTrue);
+    expect(workspace.repositories, hasLength(2));
+
+    await tester.tap(_row('project'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Remove Folder from Workspace'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    // The root, after the project's own (which has an api folder too).
+    await tester.tap(
+      find.ancestor(
+        of: find.text('api').last,
+        matching: find.byType(IdeListRow),
+      ),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove Folder from Workspace'));
+    await tester.pumpAndSettle();
+    expect(removed, [inRoot('api')]);
+
+    workspace.roots = const [];
+    await tester.pumpAndSettle();
+    expect(workspace.isMultiRoot, isFalse);
+    expect(find.text('web (Workspace)'), findsNothing);
+    // Its repository kept, not let go with the folders.
+    expect(identical(workspace.git, git), isTrue);
+  });
+
   testWidgets('with no folders yet, the explorer asks for one', (tester) async {
     var added = 0;
     await pumpWorkbench(
@@ -159,6 +226,85 @@ void main() {
     expect(_statusBar('main'), findsNothing);
   });
 
+  testWidgets('Source Control picks the Git repository when earlier workspace '
+      'folders are not repositories', (tester) async {
+    final docs = FakeGit(inRoot('docs'))..isRepository = false;
+    final notes = FakeGit(inRoot('notes'))..isRepository = false;
+    final api = FakeGit(inRoot('api'))
+      ..status = '## dev\x00 M main.go\x00?? new.go\x00';
+    final workspace = await pumpWorkbench(
+      tester,
+      const {
+        'docs/guide.md': '',
+        'notes/todo.txt': '',
+        'api/main.go': 'package main',
+      },
+      roots: ['docs', 'notes', 'api'],
+      project: _web,
+      gitOf: (root) {
+        if (root == inRoot('docs')) return docs.repository();
+        if (root == inRoot('notes')) return notes.repository();
+        return api.repository();
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(
+      [for (final (root, _) in workspace.repositories) root],
+      [inRoot('api')],
+    );
+    expect(workspace.git?.service.root, inRoot('api'));
+    expect(_statusBar('dev'), findsOneWidget);
+
+    await chord(tester, LogicalKeyboardKey.keyG, control: true, shift: true);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('doesn\'t have a Git repository'), findsNothing);
+    expect(find.text('main.go'), findsOneWidget);
+    expect(find.text('new.go'), findsOneWidget);
+  });
+
+  testWidgets('Source Control skips non-repository folders between Git '
+      'repositories and falls back when none is a repository', (tester) async {
+    final site = FakeGit(inRoot('site'))
+      ..status = '## main\x00 M index.html\x00';
+    final notes = FakeGit(inRoot('notes'))..isRepository = false;
+    final api = FakeGit(inRoot('api'))..status = '## dev\x00 M main.go\x00';
+    final workspace = await pumpWorkbench(
+      tester,
+      const {'site/index.html': '', 'notes/todo.txt': '', 'api/main.go': ''},
+      roots: ['site', 'notes', 'api'],
+      project: _web,
+      gitOf: (root) {
+        if (root == inRoot('site')) return site.repository();
+        if (root == inRoot('notes')) return notes.repository();
+        return api.repository();
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(
+      [for (final (root, _) in workspace.repositories) root],
+      [inRoot('site'), inRoot('api')],
+    );
+
+    // None of the folders is a repository: falls back to the welcome screen.
+    final noneA = FakeGit(inRoot('a'))..isRepository = false;
+    final noneB = FakeGit(inRoot('b'))..isRepository = false;
+    await pumpWorkbench(
+      tester,
+      const {'a/one.txt': '', 'b/two.txt': ''},
+      roots: ['a', 'b'],
+      project: _web,
+      gitOf: (root) =>
+          root == inRoot('a') ? noneA.repository() : noneB.repository(),
+    );
+    await tester.pumpAndSettle();
+    await chord(tester, LogicalKeyboardKey.keyG, control: true, shift: true);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('doesn\'t have a Git repository'),
+      findsOneWidget,
+    );
+  });
+
   test('Search runs in each folder, as one search', () async {
     final searched = <String>[];
     final events = await IdeWorkbench.searchRoots(
@@ -195,7 +341,10 @@ void main() {
     );
     addTearDown(index.dispose);
     await index.refresh();
-    expect(index.relativePaths, ['api/main.go', 'site/index.html']);
+    expect(index.bestFor('', limit: 10)!, [
+      (path: '/w/api/main.go', relative: 'api/main.go'),
+      (path: '/w/site/index.html', relative: 'site/index.html'),
+    ]);
   });
 }
 

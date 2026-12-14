@@ -39,7 +39,6 @@ import 'commit_message.dart';
 import 'git_changelists.dart';
 import 'git_model.dart';
 import 'git_partial.dart';
-import 'git_review.dart';
 import 'git_repository.dart';
 import 'git_service.dart';
 import 'ide_git_list_tree_switch.dart';
@@ -50,6 +49,7 @@ import 'ide_git_stash_view.dart';
 import 'ide_scm_view.dart' show IdeScmSession;
 import 'scm_host.dart';
 import 'scm_tree.dart';
+import 'scm_view_style.dart';
 
 class IdeGitCommitPanel extends StatefulWidget {
   const IdeGitCommitPanel({
@@ -69,17 +69,12 @@ class IdeGitCommitPanel extends StatefulWidget {
     this.hunks,
     this.changelists,
     this.onShowDiff,
-    this.onOpenAt,
     this.onAsk,
   });
 
   /// Puts a request about changes in the chat's composer (Ask AI); not
   /// offered when null.
   final ValueChanged<String>? onAsk;
-
-  /// Opens a file in the editor at a line (a review's problem); [onOpen]
-  /// at its top when null.
-  final Future<void> Function(String path, int line)? onOpenAt;
 
   /// The IDE's workspace, or the chat window's side panel's project.
   final IdeScmHost host;
@@ -232,7 +227,8 @@ final class _FileRow extends _Row {
 }
 
 class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
-    with IdeKeyboardList<IdeGitCommitPanel> {
+    with IdeKeyboardList<IdeGitCommitPanel>
+    implements IdeScmCommandTarget {
   final FocusNode _listFocus = FocusNode(debugLabel: 'commit changes');
   final FocusNode _inputFocus = FocusNode(debugLabel: 'commit message');
   final ScrollController _scroll = SmoothScrollController();
@@ -267,8 +263,15 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
   IdeScmSession _sessionOf(IdeGitRepository git) =>
       identical(git, _git) ? _session : widget.sessionOf?.call(git) ?? _session;
 
-  /// The repositories listed: each of the host's, else its one.
-  List<IdeGitRepository> get _repositories {
+  /// The repositories listed: each of the host's where it lists them all (a
+  /// folder's project whose own folder is no repository), the one chosen in
+  /// the log's repository menu otherwise.
+  List<IdeGitRepository> get _repositories =>
+      widget.host.listsEveryRepository ? _allRepositories : [?_git];
+
+  /// Each of the host's repositories, else its one: the changelists span
+  /// them all.
+  List<IdeGitRepository> get _allRepositories {
     final repositories = widget.host.repositories;
     if (repositories.isEmpty) return [?_git];
     return [for (final (_, git) in repositories) git];
@@ -434,13 +437,6 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
           onSelected: () =>
               setState(() => _session.runHooks = !_session.runHooks),
         ),
-        if (widget.commitMessage != null)
-          IdeMenuAction(
-            l10n.gitReviewBeforeCommit,
-            checked: _session.aiReview,
-            onSelected: () =>
-                setState(() => _session.aiReview = !_session.aiReview),
-          ),
       ],
     );
   }
@@ -468,34 +464,45 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
   // --- What the workbench asks of it ---------------------------------------
 
   /// Whether the commit message has the keyboard (`scmRepository`).
+  @override
   bool get inputHasFocus => _inputFocus.hasFocus;
 
+  @override
   bool get hasValidation => _validation != null;
 
+  @override
   bool get inputHasSelection {
     final selection = _session.message.selection;
     return selection.isValid && !selection.isCollapsed;
   }
 
+  @override
   void clearValidation() => setState(() => _validation = null);
 
+  @override
   void clearInput() => _session.message.clear();
 
   /// The tree, where a row was focused; else the commit message.
+  @override
   void focus() => (_selected == null ? _inputFocus : _listFocus).requestFocus();
 
+  @override
   Future<void> commit() => _commit();
 
+  @override
   Future<void> fetch() async => _run(() async => _git?.fetch());
 
+  @override
   Future<void> fetchAll() => _run(() async {
-    for (final git in _repositories) {
+    for (final git in _allRepositories) {
       await git.fetch();
     }
   });
 
+  @override
   Future<void> pull() => _run(() async => _git?.pull());
 
+  @override
   Future<void> push() => _run(() async {
     if (_git case final git?) await ideGitPushOrPublish(git);
   });
@@ -511,11 +518,35 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
         ai: widget.commitMessage,
       );
 
-  Future<void> _run(Future<void> Function() operation) async {
+  void _report(Object error, {IdeGitRepository? git}) {
+    if (!mounted) return;
+    final target = git ?? _git;
+    if (target != null &&
+        target.state?.head.upstream != null &&
+        isGitPushRejected(error)) {
+      widget.notifications.notify(
+        IdeSeverity.error,
+        '$error',
+        primary: [
+          IdeNotificationAction(
+            context.l10n.scmSyncChanges,
+            () => unawaited(_run(target.sync, git: target)),
+          ),
+        ],
+      );
+      return;
+    }
+    widget.notifications.notify(IdeSeverity.error, '$error');
+  }
+
+  Future<void> _run(
+    Future<void> Function() operation, {
+    IdeGitRepository? git,
+  }) async {
     try {
       await operation();
     } catch (error) {
-      if (mounted) widget.notifications.notify(IdeSeverity.error, '$error');
+      _report(error, git: git);
     }
   }
 
@@ -645,7 +676,9 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
       for (final git in _repositories)
         if (git.state != null) git,
     ];
-    final several = repositories.length > 1;
+    // Under its header where the host has several: which one is committed.
+    final several = _allRepositories.length > 1;
+    final every = widget.host.listsEveryRepository;
     final rows = <_Row>[];
     for (final git in repositories) {
       final state = git.state!;
@@ -654,7 +687,9 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
       final ignored = _sessionOf(git).showIgnored
           ? _ignoredOf(git)
           : const <IdeGitResource>[];
-      if (all.isEmpty && several) continue;
+      // Its header alone where the host lists every repository: which ones
+      // there are shows, those without changes too.
+      if (all.isEmpty && several && !every) continue;
       var depth = 0;
       String? parent;
       if (several) {
@@ -733,15 +768,17 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
         addGroup(kind, files);
       }
     }
-    _pruneChangelists(repositories);
+    _pruneChangelists();
     return rows;
   }
 
   /// The changelists told which changes there are, once every repository's
   /// are known: those gone leave their lists.
-  void _pruneChangelists(List<IdeGitRepository> known) {
+  void _pruneChangelists() {
     final lists = widget.changelists;
-    if (lists == null || known.length != _repositories.length) return;
+    if (lists == null) return;
+    final known = _allRepositories;
+    if (known.any((git) => git.state == null)) return;
     final changed = {
       for (final git in known)
         for (final files in _changesOf(git.state!).values)
@@ -1056,8 +1093,8 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
 
   /// Commits the files checked in each repository with the message (Amend:
   /// into the last commit); then, with [push], pushes them.
-  Future<void> _commit({bool push = false, bool reviewed = false}) async {
-    if (_committing || _session.reviewing != null) return;
+  Future<void> _commit({bool push = false}) async {
+    if (_committing) return;
     final l10n = context.l10n;
     final message = _session.message.text.trim();
     final amend = _session.amend;
@@ -1078,20 +1115,11 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
       );
       return;
     }
-    // Reviewed first, where asked: held back where something is wrong.
-    if (!reviewed &&
-        _session.aiReview &&
-        widget.commitMessage != null &&
-        work.isNotEmpty) {
-      return _review(hold: push);
-    }
-    setState(() {
-      _committing = true;
-      _session.reviewHeldPush = null;
-    });
+    setState(() => _committing = true);
     // In the history, whether the commit is made or not (a hook says no).
     if (message.isNotEmpty) _session.rememberMessage(message);
     final options = _session.commitOptions;
+    IdeGitRepository? pushingGit;
     try {
       if (work.isEmpty) {
         // Amend alone: the last commit's message.
@@ -1116,11 +1144,12 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
           for (final (git, _) in work) git,
           if (work.isEmpty) ?_git,
         }) {
+          pushingGit = git;
           await ideGitPushOrPublish(git);
         }
       }
     } catch (error) {
-      if (mounted) widget.notifications.notify(IdeSeverity.error, '$error');
+      _report(error, git: pushingGit);
     } finally {
       if (mounted) setState(() => _committing = false);
     }
@@ -1303,217 +1332,6 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
       );
     }
     return partial.isEmpty ? whole : '$whole$parts';
-  }
-
-  /// The model's review of what the commit would take; [hold], the commit
-  /// it holds back (with Push, or not), made at once where nothing blocks
-  /// it. Again while it runs, stops it.
-  Future<void> _review({bool? hold}) async {
-    final model = widget.commitMessage;
-    if (model == null) return;
-    if (_session.reviewing case final running?) {
-      running.complete();
-      return;
-    }
-    final cancel = _session.reviewing = Completer<void>();
-    setState(() {
-      _session
-        ..review = null
-        ..reviewHeldPush = null;
-    });
-    final l10n = context.l10n;
-    try {
-      final diffs = StringBuffer();
-      for (final git in _repositories) {
-        final state = git.state;
-        if (state == null || _toCommit(git).isEmpty) continue;
-        diffs.write(await _commitDiff(git, state));
-      }
-      if (cancel.isCompleted) return;
-      if (diffs.toString().trim().isEmpty) {
-        widget.notifications.notify(
-          IdeSeverity.info,
-          l10n.scmNoChangesToGenerate,
-        );
-        return;
-      }
-      final reply = await model(
-        ideGitReviewPrompt(diffs.toString(), message: _session.message.text),
-        cancel: cancel.future,
-      );
-      if (cancel.isCompleted || !mounted) return;
-      final problems = ideGitReviewProblems(reply);
-      if (hold != null && !problems.any((problem) => problem.blocks)) {
-        _session.reviewing = null;
-        setState(() => _session.review = problems.isEmpty ? null : problems);
-        await _commit(push: hold, reviewed: true);
-        return;
-      }
-      setState(() {
-        _session
-          ..review = problems
-          ..reviewHeldPush = hold;
-      });
-    } on IdeCommitMessageCancelled {
-      // Stopped.
-    } catch (error) {
-      if (!cancel.isCompleted) {
-        widget.notifications.notify(
-          IdeSeverity.error,
-          l10n.gitReviewFailed('$error'),
-        );
-      }
-    } finally {
-      if (identical(_session.reviewing, cancel)) _session.reviewing = null;
-      if (mounted) setState(() {});
-    }
-  }
-
-  /// The review under way, or what it found (each problem a click from
-  /// its line), and Commit Anyway for the commit it holds back.
-  Widget? _reviewBox(BuildContext context) {
-    final problems = _session.review;
-    final running = _session.reviewing != null;
-    if (problems == null && !running) return null;
-    final l10n = context.l10n;
-    final colors = themeColors;
-    final description = IdeListColors.description;
-    final held = _session.reviewHeldPush;
-    final header = Row(
-      children: [
-        if (running)
-          IdeSpinning(Icon(Codicons.loading, size: 14, color: description))
-        else
-          Icon(
-            problems!.isEmpty ? Codicons.pass : Codicons.checklist,
-            size: 14,
-            color: problems.isEmpty
-                ? colors['testing.iconPassed']
-                : description,
-          ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            running
-                ? l10n.gitReviewRunning
-                : problems!.isEmpty
-                ? l10n.gitReviewClean
-                : l10n.gitReviewFound(problems.length),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-        ),
-        if (held != null && !running) ...[
-          IdeButton(
-            label: held
-                ? l10n.gitReviewCommitAndPushAnyway
-                : l10n.gitReviewCommitAnyway,
-            secondary: true,
-            onPressed: () => unawaited(_commit(push: held, reviewed: true)),
-          ),
-          const SizedBox(width: 4),
-        ],
-        IdeActionButton(
-          icon: running ? Codicons.debugStop : Codicons.close,
-          tooltip: running ? l10n.gitReviewStop : l10n.dialogCloseDialog,
-          size: 20,
-          iconSize: 14,
-          onPressed: running
-              ? () => _session.reviewing?.complete()
-              : () => setState(() {
-                  _session
-                    ..review = null
-                    ..reviewHeldPush = null;
-                }),
-        ),
-      ],
-    );
-    final git = _git;
-    return Container(
-      constraints: const BoxConstraints(maxHeight: 160),
-      padding: const EdgeInsets.fromLTRB(8, 4, 4, 4),
-      decoration: BoxDecoration(
-        border: Border.all(
-          color: colors.get('panel.border') ?? Colors.transparent,
-        ),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          header,
-          if (problems != null && problems.isNotEmpty)
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.only(top: 2),
-                children: [
-                  for (final problem in problems)
-                    IdeListRow(
-                      height: 22,
-                      tooltip: problem.message,
-                      onTap: git == null
-                          ? null
-                          : () {
-                              final path = git.service.pathContext.join(
-                                git.service.root,
-                                git.service.pathContext.joinAll(
-                                  problem.path.split('/'),
-                                ),
-                              );
-                              unawaited(
-                                problem.line != null && widget.onOpenAt != null
-                                    ? widget.onOpenAt!(path, problem.line!)
-                                    : widget.onOpen(path, focusEditor: true),
-                              );
-                            },
-                      builder: (context, hovered) => Row(
-                        children: [
-                          Icon(
-                            switch (problem.severity) {
-                              IdeGitReviewSeverity.error => Codicons.error,
-                              IdeGitReviewSeverity.warning => Codicons.warning,
-                              IdeGitReviewSeverity.info => Codicons.info,
-                            },
-                            size: 14,
-                            color: switch (problem.severity) {
-                              IdeGitReviewSeverity.error =>
-                                colors['editorError.foreground'],
-                              IdeGitReviewSeverity.warning =>
-                                colors['editorWarning.foreground'],
-                              IdeGitReviewSeverity.info =>
-                                colors['editorInfo.foreground'],
-                            },
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(text: problem.message),
-                                  TextSpan(
-                                    text:
-                                        '  ${problem.path}${problem.line == null ? '' : ':${problem.line}'}',
-                                    style: TextStyle(color: description),
-                                  ),
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
   }
 
   /// Generates the commit message from what the commit would take (the
@@ -1918,18 +1736,46 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
     await _run(() => git.continueOperation(abort: true));
   }
 
-  /// Not a repository: why, and Initialize Repository where Git is there.
+  /// Not a repository: why, and Initialize Repository (or, for one Git
+  /// refuses to read, Mark Repository as Safe) where Git is there.
   Widget _welcome(IdeGitRepository git) {
     final l10n = context.l10n;
-    if (git.error case final IdeGitException error
-        when error.message.startsWith('Git is')) {
-      return _Welcome('${l10n.scmInstallGit}\n\n${error.message}');
+    if (git.error case final IdeGitUnavailableException error) {
+      final why = error.notInstalled
+          ? l10n.scmInstallGit
+          : l10n.scmGitUnavailable;
+      return _Welcome('$why\n\n${error.message}');
+    }
+    if (git.ownershipRefusal case final refusal?) {
+      return _Welcome(
+        l10n.scmRefusedOwnership,
+        button: l10n.scmMarkSafe,
+        onPressed: () => unawaited(_confirmMarkSafe(git, refusal)),
+      );
     }
     return _Welcome(
       l10n.scmNoRepository,
       button: l10n.scmInitializeRepository,
       onPressed: () => unawaited(_run(git.initialize)),
     );
+  }
+
+  /// Marking safe writes the exact folder to the user's Git configuration,
+  /// where Git then trusts the repository's configuration and hooks: confirm
+  /// it, and show the folder as Git named it.
+  Future<void> _confirmMarkSafe(
+    IdeGitRepository git,
+    IdeGitDubiousOwnershipException refusal,
+  ) async {
+    final l10n = context.l10n;
+    final choice = await showIdeDialog(
+      context,
+      message: l10n.scmMarkSafeConfirmTitle,
+      detail: l10n.scmMarkSafeConfirmDetail(refusal.root),
+      buttons: [l10n.scmMarkSafeConfirmAction],
+    );
+    if (choice != 0) return;
+    await _run(() => git.markSafe(refusal));
   }
 
   Widget _empty(BuildContext context) => Center(
@@ -2434,7 +2280,8 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
             ),
             IdeMenuAction(
               l10n.scmPush,
-              onSelected: () => unawaited(_run(() => ideGitPushOrPublish(git))),
+              onSelected: () =>
+                  unawaited(_run(() => ideGitPushOrPublish(git), git: git)),
             ),
           ],
         ],
@@ -2716,10 +2563,6 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
                 ),
             ],
           ),
-          if (_reviewBox(context) case final box?) ...[
-            const SizedBox(height: 6),
-            box,
-          ],
           const SizedBox(height: 6),
           Expanded(
             child: LayoutBuilder(
@@ -2758,17 +2601,6 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
                       unawaited(_commit()),
                 },
                 toggles: [
-                  if (widget.commitMessage != null)
-                    IdeActionButton(
-                      icon: _session.reviewing == null
-                          ? Codicons.checklist
-                          : Codicons.debugStop,
-                      tooltip: _session.reviewing == null
-                          ? l10n.gitReviewWithAi
-                          : l10n.gitReviewStop,
-                      size: 20,
-                      onPressed: () => unawaited(_review()),
-                    ),
                   IdeActionButton(
                     icon: Codicons.history,
                     tooltip: l10n.gitCommitMessageHistory,

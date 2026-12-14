@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:path/path.dart' as p;
 
@@ -49,9 +50,11 @@ class EngineOptions {
     this.appendSystemPrompt,
     this.promptSuggestions = false,
     this.environment = const {},
+    this.rootCertificates = const [],
     this.configDir,
     this.productName = 'BaoCode',
     this.systemPrompt,
+    this.coreSystemPrompt,
     this.tools,
     this.maxTurns,
     this.strictMcpConfig = false,
@@ -78,9 +81,11 @@ class EngineOptions {
       for (final MapEntry(:key, :value) in asMap(json['environment']).entries)
         if (value is String) key: value,
     },
+    rootCertificates: [...asList(json['rootCertificates']).whereType<String>()],
     configDir: asText(json['configDir']),
     productName: asText(json['productName']) ?? 'BaoCode',
     systemPrompt: asString(json['systemPrompt']),
+    coreSystemPrompt: asString(json['coreSystemPrompt']),
     tools: json['tools'] is List
         ? [...asList(json['tools']).whereType<String>()]
         : null,
@@ -126,6 +131,11 @@ class EngineOptions {
   /// API's settings are read from.
   final Map<String, String> environment;
 
+  /// The machine's own roots (PEM, each a block), trusted beside the ones
+  /// Dart bundles: a provider may chain to one of those, which Mozilla's
+  /// list does not have.
+  final List<String> rootCertificates;
+
   /// Where Claude Code's files are, if not where the environment says.
   final String? configDir;
 
@@ -134,6 +144,10 @@ class EngineOptions {
 
   /// The system prompt in place of the agent's own (`--system-prompt`).
   final String? systemPrompt;
+
+  /// Replaces the agent's own default core instructions while keeping memory,
+  /// output style, budget, and any appended host instructions.
+  final String? coreSystemPrompt;
 
   /// The only tools offered (`--tools`); all when null.
   final List<String>? tools;
@@ -168,9 +182,11 @@ class EngineOptions {
     'appendSystemPrompt': ?appendSystemPrompt,
     'promptSuggestions': promptSuggestions,
     'environment': environment,
+    'rootCertificates': rootCertificates,
     'configDir': ?configDir,
     'productName': productName,
     'systemPrompt': ?systemPrompt,
+    'coreSystemPrompt': ?coreSystemPrompt,
     'tools': ?tools,
     'maxTurns': ?maxTurns,
     'strictMcpConfig': strictMcpConfig,
@@ -280,17 +296,12 @@ class AgentSession {
   /// The folder the agent's own memory of this project is kept in; null
   /// when that is turned off (`autoMemoryEnabled`,
   /// `CLAUDE_CODE_DISABLE_AUTO_MEMORY`).
-  String? get autoMemoryDir {
-    if (settings['autoMemoryEnabled'] == false) return null;
-    final off = environment['CLAUDE_CODE_DISABLE_AUTO_MEMORY'];
-    if (off != null && off.isNotEmpty && off != '0' && off != 'false') {
-      return null;
-    }
-    if (asText(settings['autoMemoryDirectory']) case final dir?) {
-      return p.normalize(paths.expandHome(dir));
-    }
-    return p.join(paths.projectDir(_realCwd), 'memory');
-  }
+  String? get autoMemoryDir => MemoryLoader.autoMemoryDir(
+    paths: paths,
+    settings: settings,
+    environment: environment,
+    cwd: _realCwd,
+  );
 
   /// [cwd] with its links followed, as the memory folder is named after.
   late final String _realCwd = () {
@@ -402,22 +413,24 @@ class AgentSession {
 
   /// The environment the API's settings are read from: the user's shell's,
   /// with the settings' `env` over it.
-  Map<String, String> get environment =>
-      _environment ??= {...options.environment, ...settings.env};
+  Map<String, String> get environment => _environment ??= caseFoldedEnvironment(
+    {...options.environment, ...settings.env},
+  );
 
   Map<String, String>? _commandEnvironment;
 
   /// The environment commands run in: [environment], but for the keys a
   /// provider was given (they are the session's, not the user's), and
   /// with what tells a program it runs under the agent.
-  Map<String, String> get commandEnvironment => _commandEnvironment ??= {
-    ...options.environment,
-    for (final MapEntry(:key, :value) in settings.env.entries)
-      if (!_secret(key) || options.environment[key] == value) key: value,
-    'CLAUDECODE': '1',
-    'CLAUDE_CODE_ENTRYPOINT': 'baocode-dart',
-    'GIT_EDITOR': 'true',
-  };
+  Map<String, String> get commandEnvironment =>
+      _commandEnvironment ??= caseFoldedEnvironment({
+        ...options.environment,
+        for (final MapEntry(:key, :value) in settings.env.entries)
+          if (!_secret(key) || options.environment[key] == value) key: value,
+        'CLAUDECODE': '1',
+        'CLAUDE_CODE_ENTRYPOINT': 'baocode-dart',
+        'GIT_EDITOR': 'true',
+      });
 
   /// The effort of a turn, as hooks and commands are told it: none for a
   /// model known to take none; a model not known is sent none, and works
@@ -520,7 +533,7 @@ class AgentSession {
     try {
       final result = Process.runSync(
         shell.executable,
-        shell.posix ? ['-c', helper] : ['/c', helper],
+        shell.run(helper),
         environment: commandEnvironment,
         includeParentEnvironment: false,
       );
@@ -574,8 +587,20 @@ class AgentSession {
     return modelWindow;
   }
 
-  /// The free room kept before compacting.
-  int get compactBuffer => contextWindow >= 100000 ? 33000 : contextWindow ~/ 5;
+  /// The free room kept before compacting: more of it when
+  /// `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` asks to compact at a lower share of
+  /// the window (never less). As Claude Code's, the share is of the window
+  /// but the room kept for the answer (20K of the 33K).
+  int get compactBuffer {
+    final window = contextWindow;
+    final buffer = window >= 100000 ? 33000 : window ~/ 5;
+    final percent = double.tryParse(
+      environment['CLAUDE_AUTOCOMPACT_PCT_OVERRIDE']?.trim() ?? '',
+    );
+    if (percent == null || !(percent > 0 && percent <= 100)) return buffer;
+    final effective = window - math.min(20000, buffer);
+    return math.max(buffer, window - (effective * percent / 100).floor());
+  }
 
   /// The effort in effect: the one asked for, else the settings', else the
   /// model's own.

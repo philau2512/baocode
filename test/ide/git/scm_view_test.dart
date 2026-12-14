@@ -11,6 +11,7 @@ import 'package:baocode/ide/ide_input.dart';
 import 'package:baocode/ide/ide_explorer.dart';
 import 'package:baocode/ide/ide_list.dart';
 import 'package:baocode/ide/ide_modern_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../workbench/fake_files.dart';
 import 'fake_git.dart';
@@ -80,6 +81,27 @@ void main() {
     expect(find.text('No source control providers registered.'), findsOne);
   });
 
+  testWidgets('Git not installed says to install it, not to initialize', (
+    tester,
+  ) async {
+    git.gitUnavailable = true;
+    await pumpScm(tester);
+    expect(find.textContaining('Install Git'), findsWidgets);
+    expect(find.text('Initialize Repository'), findsNothing);
+  });
+
+  testWidgets('a timeout says Git could not run, not to install it', (
+    tester,
+  ) async {
+    // Not installed is not the same as not answering: the second one
+    // installing Git would not fix.
+    git.gitUnavailable = true;
+    git.gitUnavailableNotInstalled = false;
+    await pumpScm(tester);
+    expect(find.textContaining('Git could not be run'), findsOneWidget);
+    expect(find.textContaining('Install Git'), findsNothing);
+  });
+
   testWidgets('a folder without a repository can be initialized', (
     tester,
   ) async {
@@ -94,6 +116,43 @@ void main() {
     expect(git.callsTo('init'), hasLength(1));
     expect(find.text('Changes'), findsWidgets);
     expect(find.text('Local Changes (3)'), findsOneWidget);
+  });
+
+  testWidgets('a repository Git refuses to read says why, confirms the exact '
+      'path, then Mark Repository as Safe opens it', (tester) async {
+    git.refusedOwnership = true;
+    await pumpScm(tester);
+    // Not the welcome of a folder without one: the reason, and the way to
+    // recover, adding safe.directory rather than initializing.
+    expect(find.textContaining('refuses to read'), findsOneWidget);
+    expect(find.text('Initialize Repository'), findsNothing);
+    await tester.tap(find.text('Mark Repository as Safe'));
+    await tester.pumpAndSettle();
+    // Nothing is written before the user confirms, and the folder Git named
+    // is shown as it is.
+    expect(git.safeDirectories, isEmpty);
+    expect(find.text('Mark this repository as safe?'), findsOneWidget);
+    expect(find.textContaining(p.normalize(git.root)), findsOneWidget);
+    await tester.tap(find.text('Mark as Safe'));
+    await tester.pumpAndSettle();
+    expect(git.callsTo('init'), isEmpty);
+    expect(git.safeDirectories, [p.normalize(git.root)]);
+    expect(find.text('Local Changes (3)'), findsOneWidget);
+  });
+
+  testWidgets('cancelling Mark Repository as Safe writes nothing', (
+    tester,
+  ) async {
+    git.refusedOwnership = true;
+    await pumpScm(tester);
+    await tester.tap(find.text('Mark Repository as Safe'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(git.safeDirectories, isEmpty);
+    expect(find.text('Mark this repository as safe?'), findsNothing);
+    // Still the welcome: nothing changed.
+    expect(find.textContaining('refuses to read'), findsOneWidget);
   });
 
   /// Clicks a row's check box.
@@ -471,10 +530,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Local Branches'));
     await tester.pumpAndSettle();
-    // The menu's, over the badge's.
+    // The menu's, over the badge's; stays open for picking more branches.
     await tester.tap(find.text('feature').last);
     await tester.pumpAndSettle();
     expect(lastLog(), containsAllInOrder(['refs/heads/feature', '--']));
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
 
     // A message's terms, any of them; then the filters cleared.
     await tester.enterText(
@@ -522,5 +583,38 @@ void main() {
     expect(git.callsTo('reset').single, ['reset', '--soft', 'HEAD~']);
     final input = tester.widget<TextField>(message);
     expect(input.controller!.text, 'Oops\n\nDetails');
+  });
+
+  testWidgets('Commit and Push offers Sync Changes when push is rejected', (
+    tester,
+  ) async {
+    git.answers['push'] = const IdeGitOutput(
+      1,
+      '',
+      ' ! [rejected] main -> main (fetch first)\n'
+          'error: failed to push some refs to origin\n',
+    );
+    final workspace = await pumpWorkbench(tester, const {
+      'lib/a.dart': 'a',
+      'lib/staged.dart': 's',
+      'notes.md': 'n',
+    }, git: git.repository());
+    await tester.pumpAndSettle();
+    await showScm(tester);
+    await tester.enterText(message, 'Ship it');
+    await tester.tap(button('Commit and Push'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    final note = workspace.notifications.notifications.single;
+    expect(note.message, contains('fetch first'));
+    expect(note.primary.single.label, 'Sync Changes');
+
+    git.answers.remove('push');
+    note.primary.single.run();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(git.callsTo('pull'), isNotEmpty);
+    expect(git.callsTo('push'), hasLength(2));
   });
 }

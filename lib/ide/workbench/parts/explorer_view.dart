@@ -63,13 +63,19 @@ class ExplorerViewPart extends StatelessWidget {
     LanguageService language,
   ) {
     final workspace = options.workspace;
+    // A workspace's folders, or a project's (its own and those added).
+    final addsFolders = workspace.isMultiRoot || workspace.projectFolder;
     final host = services.get<WorkbenchHost>();
     final environment = services.get<WorkbenchEnvironment>();
     final scm = services.get<ScmService>();
     final terminalView = services.get<TerminalViewService>();
     final caret = services.get<EditorService>().caret;
     final local = workspace.files is! IdeHostFiles;
-    final activePath = workspace.active?.path;
+    final activePath =
+        workspace.active?.isLocal == true ||
+            workspace.active?.virtualDocument != null
+        ? null
+        : workspace.active?.path;
     final timelinePath = IdeTimelineView.pathOf(explorer.timeline, activePath);
     // The folder's actions are the explorer's commands: their keybindings
     // in their tooltips (upstream's `MenuEntryActionViewItem.getTooltip`).
@@ -110,7 +116,7 @@ class ExplorerViewPart extends StatelessWidget {
                       weight: 3,
                       actions: [
                         if (options.onAddFolder case final add?
-                            when workspace.isMultiRoot)
+                            when addsFolders)
                           IdePaneAction(
                             icon: Codicons.rootFolder,
                             tooltip: context.l10n.ideAddFolderToWorkspace,
@@ -171,7 +177,7 @@ class ExplorerViewPart extends StatelessWidget {
                                   git,
                               ],
                               languages: workspace.languages,
-                              onAddFolder: workspace.isMultiRoot
+                              onAddFolder: addsFolders
                                   ? options.onAddFolder
                                   : null,
                               onRemoveFolder: workspace.isMultiRoot

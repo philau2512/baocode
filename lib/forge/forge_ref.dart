@@ -1,4 +1,4 @@
-// Where code is hosted ("forges": GitHub, GitLab, Gitee, theirs or one of
+// Where code is hosted ("forges": GitHub, GitLab, Gitee, GitCode, theirs or one of
 // their own), told from links and Git remotes: a repository, and an issue or a
 // pull (merge) request in it. Nothing here asks the network.
 
@@ -9,7 +9,8 @@ import 'forge_address.dart';
 enum ForgeKind {
   github,
   gitlab,
-  gitee;
+  gitee,
+  gitcode;
 
   static ForgeKind? parse(Object? value) =>
       values.where((kind) => kind.name == value).firstOrNull;
@@ -19,6 +20,7 @@ enum ForgeKind {
     github => 'GitHub',
     gitlab => 'GitLab',
     gitee => 'Gitee',
+    gitcode => 'GitCode',
   };
 
   /// Its hosted service's host: the one a token or a sign-in is for when
@@ -27,11 +29,13 @@ enum ForgeKind {
     github => 'github.com',
     gitlab => 'gitlab.com',
     gitee => 'gitee.com',
+    gitcode => 'gitcode.com',
   };
 }
 
 /// What a host is: [ForgeKind.github] for github.com, [ForgeKind.gitlab]
-/// for gitlab.com, [ForgeKind.gitee] for gitee.com, else as [known] says (an account's on it); null when
+/// for gitlab.com, [ForgeKind.gitee] for gitee.com, [ForgeKind.gitcode] for
+/// gitcode.com, else as [known] says (an account's on it); null when
 /// it cannot be told.
 typedef ForgeKindOf = ForgeKind? Function(String host);
 
@@ -39,6 +43,7 @@ ForgeKind? publicForgeKind(String host) => switch (host.toLowerCase()) {
   'github.com' || 'www.github.com' => ForgeKind.github,
   'gitlab.com' || 'www.gitlab.com' => ForgeKind.gitlab,
   'gitee.com' || 'www.gitee.com' => ForgeKind.gitee,
+  'gitcode.com' || 'www.gitcode.com' => ForgeKind.gitcode,
   _ => null,
 };
 
@@ -89,8 +94,7 @@ class ForgeRepo {
     final String host;
     String path;
     // scp-like: user@host:path.
-    final scp = RegExp(r'^(?:[^@/\s]+@)?([^:/\s]+):(?!//)(.+)$')
-        .firstMatch(text);
+    final scp = _scpPattern.firstMatch(text);
     if (scp != null && !text.contains('://')) {
       // Git over SSH; its pages are https unless its account says otherwise.
       scheme = 'https';
@@ -106,14 +110,14 @@ class ForgeRepo {
       host = web ? forgeAuthority(uri) : uri.host;
       path = uri.path;
     }
-    path = path.replaceAll(RegExp(r'^/+|/+$'), '');
+    path = path.replaceAll(_edgeSlashes, '');
     if (path.endsWith('.git')) path = path.substring(0, path.length - 4);
     if (path.split('/').where((part) => part.isNotEmpty).length < 2) {
       return null;
     }
     final kind = kindOf?.call(host) ?? publicForgeKind(host);
     if (kind == null) return null;
-    // GitHub's and Gitee's are owner/name, no more.
+    // GitHub's, Gitee's and GitCode's are owner/name, no more.
     if (kind != ForgeKind.gitlab && path.split('/').length != 2) return null;
     return ForgeRepo(
       kind: kind,
@@ -167,6 +171,12 @@ class ForgeRef {
     (ForgeKind.gitee, ForgeItemKind.pull) => repo.url.replace(
       path: '/${repo.path}/pulls/$number',
     ),
+    (ForgeKind.gitcode, ForgeItemKind.issue) => repo.url.replace(
+      path: '/${repo.path}/issues/$key',
+    ),
+    (ForgeKind.gitcode, ForgeItemKind.pull) => repo.url.replace(
+      path: '/${repo.path}/pull/$number',
+    ),
   };
 
   /// `#12`; a merge request's `!12`, as GitLab writes it; a Gitee issue's
@@ -202,7 +212,15 @@ class ForgeRef {
     if (uri.host.isEmpty) return null;
     final host = forgeAuthority(uri);
     final scheme = uri.isScheme('http') ? 'http' : 'https';
-    final parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+    // `Uri.tryParse` accepts malformed percent-escapes and decodes them lazily
+    // when `pathSegments` is read (e.g. a truncated UTF-8 sequence in a pasted
+    // or streamed URL).
+    final List<String> parts;
+    try {
+      parts = uri.pathSegments.where((part) => part.isNotEmpty).toList();
+    } on FormatException {
+      return null;
+    }
     final known = kindOf?.call(host) ?? publicForgeKind(host);
     // GitLab: <path>/-/(issues|merge_requests)/<n>, on any host but
     // GitHub's and Gitee's.
@@ -239,7 +257,7 @@ class ForgeRef {
         scheme: scheme,
       );
       final key = parts[3];
-      if (parts[2] == 'issues' && RegExp(r'^[0-9A-Za-z]+$').hasMatch(key)) {
+      if (parts[2] == 'issues' && _alnumPattern.hasMatch(key)) {
         return ForgeRef(repo: repo, kind: ForgeItemKind.issue, code: key);
       }
       final number = int.tryParse(key);
@@ -248,18 +266,21 @@ class ForgeRef {
       }
       return null;
     }
-    // GitHub: <owner>/<name>/(issues|pull)/<n>, on its hosts.
-    if (parts.length >= 4 && known == ForgeKind.github) {
+    // GitHub: <owner>/<name>/(issues|pull)/<n>, on its hosts; GitCode's
+    // as well (its merge requests' older pages too).
+    if (parts.length >= 4 &&
+        (known == ForgeKind.github || known == ForgeKind.gitcode)) {
       final kind = switch (parts[2]) {
         'issues' => ForgeItemKind.issue,
         'pull' || 'pulls' => ForgeItemKind.pull,
+        'merge_requests' when known == ForgeKind.gitcode => ForgeItemKind.pull,
         _ => null,
       };
       final number = int.tryParse(parts[3]);
       if (kind != null && number != null) {
         return ForgeRef(
           repo: ForgeRepo(
-            kind: ForgeKind.github,
+            kind: known!,
             host: host,
             path: '${parts[0]}/${parts[1]}',
             scheme: scheme,
@@ -276,11 +297,16 @@ class ForgeRef {
   static List<ForgeRef> allIn(String text, {ForgeKindOf? kindOf}) {
     final found = <ForgeRef>{};
     for (final match in _urlPattern.allMatches(text)) {
-      final url = match[0]!.replaceAll(RegExp(r'[.,;:!?)\]>]+$'), '');
+      final url = match[0]!.replaceAll(_trailingPunctuation, '');
       if (parse(url, kindOf: kindOf) case final ref?) found.add(ref);
     }
     return found.toList();
   }
 
   static final _urlPattern = RegExp(r'''https?://[^\s<>"'`]+''');
+  static final _trailingPunctuation = RegExp(r'[.,;:!?)\]>]+$');
+  static final _alnumPattern = RegExp(r'^[0-9A-Za-z]+$');
 }
+
+final _scpPattern = RegExp(r'^(?:[^@/\s]+@)?([^:/\s]+):(?!//)(.+)$');
+final _edgeSlashes = RegExp(r'^/+|/+$');

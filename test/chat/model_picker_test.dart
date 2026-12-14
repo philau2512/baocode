@@ -34,6 +34,7 @@ void main() {
     WidgetTester tester,
     List<KernelOption> options, {
     bool footer = true,
+    bool alwaysShowGroups = false,
     KernelOption? selected,
     List<ModelSettingChoice> Function(KernelOption option)? settingsOf,
   }) async {
@@ -57,6 +58,7 @@ void main() {
                 selected: selected ?? options.first,
                 focusNode: focus,
                 searchPlaceholder: 'Search models',
+                alwaysShowGroups: alwaysShowGroups,
                 settingsOf: settingsOf,
                 footers: [
                   if (footer)
@@ -88,6 +90,15 @@ void main() {
     ]);
     await open(tester, 'Default');
     expect(find.text('Claude Code'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    // With alwaysShowGroups, a lone custom upstream still displays its heading.
+    await pump(tester, [
+      _option('@gw/gpt-5', 'GPT-5', _gateway),
+    ], alwaysShowGroups: true);
+    await open(tester, 'GPT-5');
+    expect(find.text('Gateway'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
 
@@ -166,6 +177,37 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(picked, ['@gw/m1x']);
+  });
+
+  testWidgets('an input method composing ignores Enter; submitting picks', (
+    tester,
+  ) async {
+    await pump(tester, [
+      _option('default', 'Default', _builtin),
+      for (var i = 0; i < 12; i++) _option('@gw/m$i', 'Model $i', _gateway),
+    ]);
+    await open(tester, 'Default');
+    await tester.tap(find.text('Search models'));
+    await tester.pump();
+
+    // Composing text: Enter is ignored by the menu, nothing is picked.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'model 1',
+        selection: TextSelection.collapsed(offset: 7),
+        composing: TextRange(start: 0, end: 7),
+      ),
+    );
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(picked, isEmpty);
+    expect(find.text('Model 1'), findsOneWidget);
+
+    // Submitting (e.g. from an IME action) picks.
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(picked, ['@gw/m1']);
   });
 
   testWidgets('a hover redraws the rows it moves between, not the menu; '

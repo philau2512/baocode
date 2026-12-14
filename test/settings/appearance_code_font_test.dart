@@ -21,6 +21,8 @@ void main() {
     CodeFont.size.value = CodeFont.defaultSize;
     CodeFont.ligatures.value = true;
     CodeFont.uiScale.value = CodeFont.defaultUiScale;
+    CodeFont.uiFontFamily.value = null;
+    CodeFont.chatFontSize.value = CodeFont.defaultChatFontSize;
     CodeFont.terminalSize.value = null;
     UserMessageStyle.current.value = UserMessageStyle.sticky;
     ReplyScroll.current.value = ReplyScroll.follow;
@@ -63,8 +65,9 @@ void main() {
       'removed from it', (tester) async {
     final settings = await pumpPage(tester);
     // The color theme's dropdown comes first, then the user messages', the
-    // reply's scroll, the two loaders', then the code font's.
-    final dropdown = find.byType(SettingsDropdown).at(6);
+    // edits', the reply's scroll, the minimap's side, the two loaders', then
+    // the code font's.
+    final dropdown = find.byType(SettingsDropdown).at(7);
     Future<void> choose(String label) async {
       await tester.tap(dropdown);
       await tester.pumpAndSettle();
@@ -124,12 +127,12 @@ void main() {
     expect(find.text('Card with changes'), findsOneWidget);
     await choose('Compact');
     expect(EditDetail.current.value, EditDetail.compact);
-    expect(settings.written[EditDetail.settingKey], 'compact');
+    expect(settings.written.containsKey(EditDetail.settingKey), isTrue);
+    expect(settings.written[EditDetail.settingKey], isNull);
 
     await choose('Card with changes');
     expect(EditDetail.current.value, EditDetail.card);
-    expect(settings.written.containsKey(EditDetail.settingKey), isTrue);
-    expect(settings.written[EditDetail.settingKey], isNull);
+    expect(settings.written[EditDetail.settingKey], 'card');
     await leave(tester);
   });
 
@@ -215,9 +218,8 @@ void main() {
     tester,
   ) async {
     final settings = await pumpPage(tester);
-    // After the color theme's, the user messages', the edits' and the
-    // reply's scroll:
-    // the agent's, then the subagent's.
+    // After the color theme's, the user messages', the edits', the reply's
+    // scroll and the minimap's side: the agent's, then the subagent's.
     Future<void> choose(int dropdown, String label) async {
       await tester.tap(find.byType(SettingsDropdown).at(dropdown));
       await tester.pumpAndSettle();
@@ -226,7 +228,7 @@ void main() {
     }
 
     expect(find.text('Fill and empty'), findsNWidgets(2));
-    await choose(4, 'Pixel rain');
+    await choose(5, 'Pixel rain');
     expect(PixelLoaderRole.agent.style.value, PixelLoaderStyle.rain);
     expect(PixelLoaderRole.subagent.style.value, PixelLoaderStyle.fill);
     expect(settings.written['chat.agentLoadingStyle'], 'rain');
@@ -250,7 +252,7 @@ void main() {
     expect(settings.written['chat.subagentLoadingSpeed'], isNull);
 
     // The ring keeps its own pace: no slider for it.
-    await choose(4, 'Ring (classic)');
+    await choose(5, 'Ring (classic)');
     expect(settings.written['chat.agentLoadingStyle'], 'circle');
     expect(
       find.byWidgetPredicate(
@@ -260,7 +262,7 @@ void main() {
       ),
       findsNothing,
     );
-    await choose(4, 'Fill and empty');
+    await choose(5, 'Fill and empty');
     expect(settings.written.containsKey('chat.agentLoadingStyle'), isTrue);
     expect(settings.written['chat.agentLoadingStyle'], isNull);
     await leave(tester);
@@ -389,6 +391,55 @@ void main() {
       await leave(tester);
     },
   );
+
+  testWidgets('interface font preset is kept in settings.json; Default '
+      'removes it', (tester) async {
+    final settings = await pumpPage(tester);
+    final dropdown = find.byType(SettingsDropdown).at(8);
+    Future<void> choose(String label) async {
+      await tester.ensureVisible(dropdown);
+      await tester.pump();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await choose('Inter');
+    expect(CodeFont.uiFontFamily.value, 'Inter');
+    expect(settings.written[CodeFont.uiFontSettingKey], 'Inter');
+
+    await choose('Default');
+    expect(CodeFont.uiFontFamily.value, isNull);
+    expect(settings.written[CodeFont.uiFontSettingKey], isNull);
+    await leave(tester);
+  });
+
+  testWidgets('chat font size slider updates settings.json; default removes it',
+      (tester) async {
+    final settings = await pumpPage(tester);
+    final slider = find.byWidgetPredicate(
+      (widget) =>
+          widget is SettingsSlider &&
+          widget.semanticLabel.startsWith('Chat font size'),
+    );
+    await tester.ensureVisible(slider);
+    await tester.pump();
+
+    final widget = tester.widget<SettingsSlider>(slider);
+    widget.onChanged(CodeFont.chatFontSizeSteps.indexOf(15));
+    await tester.pump();
+    expect(CodeFont.chatFontSize.value, 15);
+    expect(settings.written[CodeFont.chatFontSizeSettingKey], 15);
+
+    widget.onChanged(
+      CodeFont.chatFontSizeSteps.indexOf(CodeFont.defaultChatFontSize),
+    );
+    await tester.pump();
+    expect(CodeFont.chatFontSize.value, CodeFont.defaultChatFontSize);
+    expect(settings.written[CodeFont.chatFontSizeSettingKey], isNull);
+    await leave(tester);
+  });
 }
 
 /// Leaves the page, then lets the editor's highlighting finish: its

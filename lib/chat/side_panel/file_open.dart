@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import '../../ide/file_service.dart';
 import '../../ide/file_views.dart';
 import '../../ide/host_paths.dart';
+import '../../platform/native_path.dart';
 import '../../workspace/window_controls.dart';
 import '../chat_models.dart';
 import 'file_link.dart';
@@ -77,12 +78,13 @@ class FileOpenRequest {
   final Future<String> Function()? modified;
 
   FileOpenRequest copyWith({
+    String? path,
     FileLineRange? range,
     String? pattern,
     FileChange? change,
     Future<String> Function()? original,
   }) => FileOpenRequest(
-    path,
+    path ?? this.path,
     range: range ?? this.range,
     pattern: pattern ?? this.pattern,
     diff: diff,
@@ -113,12 +115,15 @@ class FileLinkTarget {
     this.exists,
     this.readBytes,
     this.sizeOf,
+    this.fileStamp,
     this.paths,
     this.roots,
+    this.shownRoots,
     this.home,
     this.inPanel = false,
     this.openInIde,
     this.openFolder,
+    this.folderExists,
     this.existsHere,
     this.openOnHost,
   });
@@ -158,13 +163,28 @@ class FileLinkTarget {
   /// host): an image too big to show small is not read for it.
   final Future<int> Function(String path)? sizeOf;
 
+  /// A lightweight version token for the file at an absolute path (modified
+  /// time and size, say): lets cached inline images detect on-disk overwrites
+  /// at the same path without re-reading unchanged files on scroll.
+  final Future<Object?> Function(String path)? fileStamp;
+
   /// A multi-folder workspace's folders as they are now: its files are
   /// theirs (see [FileOpenScope.roots]).
   final List<String> Function()? roots;
 
+  /// Additional managed folders whose images may be shown inline without a
+  /// click (see [FileOpenScope.shownRoots]): e.g. Antigravity's `brain/`
+  /// artifact directory and BaoCode's `images/` directory.
+  final List<String> Function()? shownRoots;
+
   /// Whether the file at an absolute path is there; inline code naming a
   /// file is a link only once it is known to be. None: never a link.
   final Future<bool> Function(String path)? exists;
+
+  /// Whether a folder is at an absolute path: a link to one shows it (see
+  /// [openFolder]), and inline code naming one is a link once it is known
+  /// to be. None: a link opens it as a file.
+  final Future<bool> Function(String path)? folderExists;
 
   /// How the project's host spells paths; this machine's when null.
   final p.Context? paths;
@@ -176,6 +196,18 @@ class FileLinkTarget {
 Future<bool> Function(String path) fileExistsIn(
   IdeFileService files, {
   p.Context? paths,
+}) => _listedIn(files, paths: paths, folders: false);
+
+/// Whether a folder is in [files], as [fileExistsIn] tells a file.
+Future<bool> Function(String path) folderExistsIn(
+  IdeFileService files, {
+  p.Context? paths,
+}) => _listedIn(files, paths: paths, folders: true);
+
+Future<bool> Function(String path) _listedIn(
+  IdeFileService files, {
+  p.Context? paths,
+  required bool folders,
 }) {
   final context = paths ?? p.context;
   final listings = <String, ({DateTime at, Future<Set<String>> names})>{};
@@ -191,7 +223,7 @@ Future<bool> Function(String path) fileExistsIn(
             .then(
               (entries) => {
                 for (final entry in entries)
-                  if (!entry.isDirectory) entry.name,
+                  if (entry.isDirectory == folders) entry.name,
               },
             ),
       );
@@ -258,13 +290,16 @@ class FileOpenScope extends InheritedWidget {
     required this.root,
     required this.onOpen,
     required this.existence,
+    this.folders,
     this.paths,
     this.roots = const [],
+    this.shownRoots = const [],
     this.seen = const [],
     this.home,
     this.local = true,
     this.readBytes,
     this.sizeOf,
+    this.fileStamp,
     this.inPanel = false,
     this.onOpenInIde,
     this.onOpenFolder,
@@ -300,6 +335,9 @@ class FileOpenScope extends InheritedWidget {
   /// See [FileLinkTarget.sizeOf].
   final Future<int> Function(String path)? sizeOf;
 
+  /// See [FileLinkTarget.fileStamp].
+  final Future<Object?> Function(String path)? fileStamp;
+
   final String root;
 
   /// Whether the files are this machine's (not a remote project's): their
@@ -307,12 +345,22 @@ class FileOpenScope extends InheritedWidget {
   final bool local;
   final ValueChanged<FileOpenRequest> onOpen;
   final FileExistence existence;
+
+  /// Which folders exist (see [FileLinkTarget.folderExists]); none: a
+  /// link to one opens it as a file.
+  final FileExistence? folders;
   final p.Context? paths;
 
   /// A multi-folder workspace's folders, its files' ([root], the agent's
   /// directory, only holds its settings): a relative path is looked for in
   /// each, in order.
   final List<String> roots;
+
+  /// Additional managed folders (e.g. Antigravity's `brain/` artifact folder,
+  /// BaoCode's `images/` folder) whose images may be displayed inline without
+  /// a click, even if created via a shell command rather than a tracked file
+  /// tool.
+  final List<String> shownRoots;
 
   /// The files the agent read or changed (absolute, wherever they are):
   /// the one a path names when that is not where the path says, as an
@@ -347,18 +395,19 @@ class FileOpenScope extends InheritedWidget {
   }
 
   /// [resolve]d, where it is read with no click asking for it (an image
-  /// the chat shows): in [root] or one of [roots], or a file the agent
-  /// saw; null elsewhere.
+  /// the chat shows): in [root], [roots], or [shownRoots], or a file the
+  /// agent saw; null elsewhere.
   String? resolveShown(String path) {
     final full = resolve(path);
     if (full == null) return null;
     final context = paths ?? p.context;
-    final inside = [
-      ...roots,
-      root,
-    ].any((folder) => folder == full || context.isWithin(folder, full));
+    final inside = [...roots, root, ...shownRoots].any(
+      (folder) =>
+          folder.isNotEmpty &&
+          (context.equals(folder, full) || context.isWithin(folder, full)),
+    );
     if (inside) return full;
-    final seenFile = _seen(path);
+    final seenFile = _seen(full) ?? _seen(path);
     return seenFile != null && context.equals(seenFile, full) ? full : null;
   }
 
@@ -465,21 +514,23 @@ class FileOpenScope extends InheritedWidget {
   /// one of another SSH host is read from it (see [openOnHost]).
   GestureRecognizer _elsewhere(FileLink link) {
     final machine = link.machine!;
+    final mine = machine == FileLink.userComputer;
+    final hostPaths = mine ? p.context : hostPathsFor(link.path);
+    final path = normalizeLocalShellPath(link.path, paths: hostPaths);
     final VoidCallback? open;
-    if (machine == FileLink.userComputer) {
-      open = () => showLocal(link.path, range: link.range);
+    if (mine) {
+      open = () => showLocal(path, range: link.range);
     } else if (openOnHost case final onHost?) {
-      open = () => onHost(machine, link.path, link.range);
+      open = () => onHost(machine, path, link.range);
     } else {
       open = null;
     }
-    final mine = machine == FileLink.userComputer;
     return FileLinkRecognizer(
       FileLinkMenu(
-        path: link.path,
+        path: path,
         // Its path copied whole, there being no project of it to be in.
-        root: link.path,
-        paths: mine ? p.context : hostPathsFor(link.path),
+        root: path,
+        paths: hostPaths,
         local: mine,
         onOpen: open,
       ),
@@ -498,7 +549,14 @@ class FileOpenScope extends InheritedWidget {
     final path = resolve(link.path);
     if (path == null) return null;
     return FileLinkRecognizer(
-      menuFor(path, () => openLink(link), context: context),
+      menuFor(
+        path,
+        // A folder's shows it, as a click does.
+        () => _mayBeFolder(link, path)
+            ? activate(link, path, null)
+            : openLink(link),
+        context: context,
+      ),
     )..onTap = () => activate(link, path, context);
   }
 
@@ -508,17 +566,73 @@ class FileOpenScope extends InheritedWidget {
     final link = FileLink.parseText(code);
     if (link == null) return null;
     final path = resolve(link.path);
-    if (path == null || existence.known(path) != true) return null;
+    if (path == null) return null;
+    final file = existence.known(path);
+    // A folder named with its folders (`lib/chat`, not a word alone),
+    // once it is no file.
+    if (file == false &&
+        link.range == null &&
+        link.path.contains(RegExp(r'[/\\]')) &&
+        folders?.known(path) == true) {
+      return FileLinkRecognizer(
+        menuFor(path, () => openFolder(path), context: context),
+      )..onTap = () => openFolder(path);
+    }
+    if (file != true) return null;
     return FileLinkRecognizer(
       menuFor(path, () => openLink(link), context: context),
     )..onTap = () => activate(link, path, context);
   }
 
+  /// Whether [path] may name a folder, not a file: none known there, and
+  /// with no extension (`.github` has none) or a separator at its end.
+  bool _mayBeFolder(FileLink link, String path) {
+    if (folders == null || link.range != null) return false;
+    if (existence.known(path) == true) return false;
+    final written = link.path;
+    if (written.endsWith('/') || written.endsWith(r'\')) return true;
+    return (paths ?? p.context).basename(written).lastIndexOf('.') <= 0;
+  }
+
+  /// Shows the folder at [path]: in the side panel's tree when it is in
+  /// the project ([onOpenFolder]); elsewhere on this machine in the file
+  /// manager.
+  void openFolder(String path) {
+    final context = paths ?? p.context;
+    final inside = [
+      ...roots,
+      root,
+    ].any((folder) => folder == path || context.isWithin(folder, path));
+    if (onOpenFolder case final open? when inside || !local) {
+      open(path);
+    } else if (local) {
+      unawaited(WindowControls.revealInFileManager(path));
+    }
+  }
+
   /// A click on [link], to the file at [path]: one opened outside the app
   /// opens there ([openerOf], a web page here in the browser); an image
-  /// shows enlarged over [context]'s window ([preview]); anything else
-  /// opens (see [openLink]).
+  /// shows enlarged over [context]'s window ([preview]); a folder shows
+  /// ([openFolder]); anything else opens (see [openLink]).
   void activate(FileLink link, String path, BuildContext? context) {
+    if (_mayBeFolder(link, path)) {
+      final folders = this.folders!;
+      if (folders.known(path) case final known?) {
+        return known ? openFolder(path) : _activateFile(link, path, context);
+      }
+      unawaited(() async {
+        final folder = await (folders.check?.call(path) ?? Future.value(false))
+            .then((found) => found, onError: (_) => false);
+        if (folder) return openFolder(path);
+        if (context == null) return _activateFile(link, path, null);
+        if (context.mounted) _activateFile(link, path, context);
+      }());
+      return;
+    }
+    _activateFile(link, path, context);
+  }
+
+  void _activateFile(FileLink link, String path, BuildContext? context) {
     if (context != null && link.range == null && showsImage(path)) {
       unawaited(preview(context, path, orElse: () => openLink(link)));
     } else if (link.range == null ? openerOf(path) : null case final opener?) {
@@ -600,8 +714,10 @@ class FileOpenScope extends InheritedWidget {
     BuildContext context,
     String path, {
     VoidCallback? orElse,
+    ValueChanged<ImageAttachment>? onImageRead,
   }) async {
     final image = await this.image(path);
+    if (image != null) onImageRead?.call(image);
     if (!context.mounted) return;
     if (image == null) return orElse?.call();
     showImagePreview(
@@ -612,6 +728,7 @@ class FileOpenScope extends InheritedWidget {
         orElse ?? () => onOpen(FileOpenRequest(path)),
         context: context,
         previewing: true,
+        onImageRead: onImageRead,
       ),
     );
   }
@@ -619,12 +736,16 @@ class FileOpenScope extends InheritedWidget {
   /// The right click's menu of the file at [path] (absolute), [open]
   /// opening it (in the side panel, or the IDE: see [inPanel]); in the
   /// IDE too ([onOpenInIde]). An image also shows enlarged over
-  /// [context]'s window (unless it is [previewing]), and copies.
+  /// [context]'s window (unless it is [previewing]), and copies. When
+  /// [copyImage] is given (e.g. a tool call's own snapshot), copying uses
+  /// that picture directly instead of re-reading [path] from disk.
   FileLinkMenu menuFor(
     String path,
     VoidCallback open, {
     BuildContext? context,
     bool previewing = false,
+    ImageAttachment? copyImage,
+    ValueChanged<ImageAttachment>? onImageRead,
   }) {
     final image = context != null && showsImage(path);
     return FileLinkMenu(
@@ -639,13 +760,14 @@ class FileOpenScope extends InheritedWidget {
         null => null,
       },
       onPreview: image && !previewing
-          ? () => unawaited(preview(context, path))
+          ? () => unawaited(preview(context, path, onImageRead: onImageRead))
           : null,
-      onCopyImage: image
+      onCopyImage: image || copyImage != null
           ? () => unawaited(() async {
-              if (await this.image(path) case final image?) {
-                await WindowControls.writePasteboardImage(image);
-              }
+              final target = copyImage ?? await this.image(path);
+              if (target == null) return;
+              if (copyImage == null) onImageRead?.call(target);
+              await WindowControls.writePasteboardImage(target);
             }())
           : null,
       opener: openerOf(path),
@@ -657,15 +779,18 @@ class FileOpenScope extends InheritedWidget {
       root != oldWidget.root ||
       onOpen != oldWidget.onOpen ||
       existence != oldWidget.existence ||
+      folders != oldWidget.folders ||
       paths != oldWidget.paths ||
       home != oldWidget.home ||
       local != oldWidget.local ||
       host != oldWidget.host ||
       readBytes != oldWidget.readBytes ||
+      fileStamp != oldWidget.fileStamp ||
       inPanel != oldWidget.inPanel ||
       onOpenInIde != oldWidget.onOpenInIde ||
       onOpenFolder != oldWidget.onOpenFolder ||
       !listEquals(roots, oldWidget.roots) ||
+      !listEquals(shownRoots, oldWidget.shownRoots) ||
       !listEquals(seen, oldWidget.seen);
 }
 

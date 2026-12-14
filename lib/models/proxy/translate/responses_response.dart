@@ -79,12 +79,15 @@ class ResponsesResponseTranslator {
     switch (type) {
       case 'error':
         output.write(_streamError(root));
+      case 'response.failed':
+        // Its error is the response's (context_length_exceeded, …).
+        output.write(_streamError(root.get('response')));
       case 'response.created':
         output.write(
           sseEvent('message_start', {
             'type': 'message_start',
             'message': {
-              'id': root.get('response.id').string,
+              'id': claudeMessageId(root.get('response.id').string),
               'type': 'message',
               'role': 'assistant',
               'model': root.get('response.model').string,
@@ -258,6 +261,7 @@ class ResponsesResponseTranslator {
 
   static bool _shouldDefer(String type, JsonValue root) => switch (type) {
     'error' ||
+    'response.failed' ||
     'response.completed' ||
     'response.incomplete' ||
     'response.function_call_arguments.delta' ||
@@ -700,7 +704,7 @@ Map<String, Object?>? convertResponsesResponseToClaudeNonStream(
   };
   _setReasoningUsage(usage, response.get('usage'));
   final out = <String, Object?>{
-    'id': response.get('id').string,
+    'id': claudeMessageId(response.get('id').string),
     'type': 'message',
     'role': 'assistant',
     'model': response.get('model').string,

@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import '../chat/chat_models.dart';
+import '../chat/reply_suggestions.dart';
+import '../chat/session_links.dart' show isSessionTool, sessionIdsOf;
 
 /// The history's items as JSON, for the phones paired with the desktop
 /// (see `package:bao_link`). The phone has this file as it is (its
@@ -27,12 +29,20 @@ abstract final class ChatCodec {
   static const botToUser = 'private';
 
   /// What [item] sent the user in private, if it is a bot's message so
-  /// ([botSendTool]), sent.
+  /// ([botSendTool]), sent: its words; empty for pictures alone (in its
+  /// images).
   static String? botSentToUser(ChatItem item) => switch (item) {
-    ToolCallItem(tool: botSendTool, :final input, status: ToolStatus.succeeded)
+    ToolCallItem(
+      tool: botSendTool,
+      :final input,
+      :final images,
+      status: ToolStatus.succeeded,
+    )
         when input['to'] == botToUser =>
       switch (input['text']) {
         final String text when text.trim().isNotEmpty => text.trim(),
+        // Pictures alone.
+        _ when images.isNotEmpty => '',
         _ => null,
       },
     _ => null,
@@ -49,6 +59,20 @@ abstract final class ChatCodec {
   /// The tag a bot wraps one of the user's agents' ids in, to show it in
   /// its chat as a card that opens it.
   static const botCardTag = 'bot_show_chat';
+
+  /// The tag a bot that has a group's conversation wraps the name of the
+  /// one it passes it to in.
+  static const botNextTag = 'bot_next';
+
+  /// Whom a bot's reply [text] passes a group's conversation to
+  /// ([botNextTag]): the last it names, if it does.
+  static String? botNext(String text) => switch (RegExp(
+    '<$botNextTag>(.*?)</$botNextTag>',
+    dotAll: true,
+  ).allMatches(text).lastOrNull?[1]?.trim()) {
+    final name? when name.isNotEmpty => name,
+    _ => null,
+  };
 
   /// The tag a bot wraps each of what the user might say next in, at the
   /// end of its reply, when they turned that on: a tap away from sent.
@@ -129,15 +153,34 @@ abstract final class ChatCodec {
   /// messages ([botSayTag]), its narration ([botNarrateTag]) and the
   /// agents it shows ([botCardTag], their ids). Its [voiceCue]s kept.
   static List<(String tag, String text)> botParts(String text) => [
-    for (final match in _botParts.allMatches(text))
-      if (match[2]!.trim() case final part when part.isNotEmpty)
-        (match[1]!, part),
+    for (final (:tag, :text, ref: _) in botPartsOf(text)) (tag, text),
   ];
 
+  /// [botParts], each with the message of its group's it answers, if it
+  /// says: `<bot_say ref="74">` ([botRefAttribute]), its number.
+  static List<({String tag, String text, int? ref})> botPartsOf(
+    String text,
+  ) => [
+    for (final match in _botParts.allMatches(text))
+      if (match[3]!.trim() case final part when part.isNotEmpty)
+        (
+          tag: match[1]!,
+          text: part,
+          ref: int.tryParse(_botRef.firstMatch(match[2] ?? '')?.group(1) ?? ''),
+        ),
+  ];
+
+  /// What a bot's message in a group answers, its number there:
+  /// `<bot_say ref="74">`.
+  static const botRefAttribute = 'ref';
+
   static final _botParts = RegExp(
-    '<($botSayTag|$botNarrateTag|$botCardTag)>(.*?)</\\1>',
+    '<($botSayTag|$botNarrateTag|$botCardTag)((?:\\s+[a-z]+="[^"]*")*)\\s*>'
+    '(.*?)</\\1>',
     dotAll: true,
   );
+
+  static final _botRef = RegExp('$botRefAttribute="\\s*#?(\\d+)\\s*"');
 
   /// What a bot's reply [text] suggests the user say next
   /// ([botSuggestTag]), each once closed: not among what it shows.
@@ -194,7 +237,12 @@ abstract final class ChatCodec {
 
   static final _stickerText = RegExp(r'^\[Sticker: ([\w-]+)\]$');
 
-  static Map<String, Object?> encode(ChatItem item) => switch (item) {
+  /// [item] for a phone; [session] gives a conversation's id as the phone
+  /// knows it, for one that sent or was handed work ([SessionTools] ids).
+  static Map<String, Object?> encode(
+    ChatItem item, {
+    String Function(String id) session = _same,
+  }) => switch (item) {
     UserMessageItem() => {
       't': 'user',
       'text': item.text,
@@ -203,20 +251,39 @@ abstract final class ChatCodec {
       'worked': ?item.worked?.inMilliseconds,
       if (item.stopped) 'stopped': true,
       'at': ?item.sentAt?.millisecondsSinceEpoch,
+      'finishedAt': ?item.finishedAt?.millisecondsSinceEpoch,
       'agent': ?item.fromAgent,
-      if (item.usage case final usage?)
-        'usage': {
-          'in': ?usage.inputTokens,
-          'out': ?usage.outputTokens,
-          'speed': ?usage.tokensPerSecond,
-          'cost': ?usage.costUsd,
-        },
+      'agentSession': ?switch (item.fromSession) {
+        final id? => session(id),
+        null => null,
+      },
+      if (item.usage case final usage?) 'usage': _encodeUsage(usage),
     },
-    AssistantTextItem() => {'t': 'text', 'text': item.text},
+    // Without the suggestions in it: a phone's app before them would show
+    // their tags.
+    AssistantTextItem(
+      :final text,
+      :final suggestions,
+      :final at,
+      :final finalReply,
+      :final worked,
+      :final usage,
+    ) =>
+      {
+        't': 'text',
+        'text': text,
+        'at': ?at?.millisecondsSinceEpoch,
+        if (suggestions.isNotEmpty) 'suggest': suggestions,
+        if (finalReply) 'final': true,
+        'worked': ?worked?.inMilliseconds,
+        if (usage != null) 'usage': _encodeUsage(usage),
+      },
     ThinkingItem() => {
       't': 'thinking',
       'text': item.text,
-      'tokens': item.tokens,
+      // While streaming, tokens ticks alongside text and would defeat
+      // LinkSessionSlimmer's single-string append patch on every chunk.
+      'tokens': item.streaming ? 0 : item.tokens,
       'seconds': ?item.seconds,
       'startedAt': ?item.startedAt?.millisecondsSinceEpoch,
     },
@@ -231,6 +298,15 @@ abstract final class ChatCodec {
       'status': item.status.name,
       'output': ?_head(item.output),
       'tool': ?item.tool,
+      // The conversations a step of coordinating is about, and what was
+      // handed them, for its line to name and open them.
+      if (isSessionTool(item.tool)) ...{
+        'sessions': [for (final id in sessionIdsOf(item)) session(id)],
+        'handed': ?switch (item.input['text']) {
+          final String text when text.trim().isNotEmpty => _head(text.trim()),
+          _ => null,
+        },
+      },
       'url': ?botImageUrl(item),
       'sent': ?botSentToUser(item),
       // What a browser's call does, for its line to say.
@@ -238,6 +314,25 @@ abstract final class ChatCodec {
         'browse': {
           'action': ?(item.input['action'] as String?),
           if (item.input['url'] != null) 'url': true,
+        },
+      // Todo items written by TodoWrite, for the phone's badges and list.
+      if (item.kind == ToolKind.todo && item.input['todos'] is List)
+        'todos': [
+          for (final todo in item.input['todos'] as List)
+            if (todo is Map)
+              {
+                'content': '${todo['content'] ?? ''}',
+                'status': '${todo['status'] ?? 'pending'}',
+              },
+        ],
+      // What a task tool did to the plan (see todoBoardOf), for the phone to
+      // keep it as the desktop does.
+      if (item.kind == ToolKind.todo &&
+          (item.tool == 'TaskCreate' || item.tool == 'TaskUpdate'))
+        'task': {
+          for (final key in const ['taskId', 'status', 'subject'])
+            if (item.input[key] case final value? when '$value'.isNotEmpty)
+              key: '$value',
         },
       // The pictures it returned (an image model's, a file read), but for
       // a failed call's.
@@ -268,13 +363,36 @@ abstract final class ChatCodec {
       'activity': ?item.activity,
       'startedAt': ?item.startedAt?.millisecondsSinceEpoch,
       'duration': ?item.duration?.inMilliseconds,
+      'ranBefore': ?item.ranBefore?.inMilliseconds,
       'model': ?item.model,
       if (item.children.isNotEmpty)
-        'children': [for (final child in item.children) encode(child)],
+        'children': [
+          for (final child in item.children) encode(child, session: session),
+        ],
       'result': ?item.result,
       if (item.background) 'background': true,
     },
-    NoticeItem() => {'t': 'notice', 'kind': item.kind.name, 'text': item.text},
+    NoticeItem(:final compaction) => {
+      't': 'notice',
+      'kind': item.kind.name,
+      'text': item.text,
+      if (compaction != null)
+        'compaction': {
+          if (compaction.auto) 'auto': true,
+          if (compaction.tooLong) 'tooLong': true,
+          'before': ?compaction.before,
+          'after': ?compaction.after,
+          'window': ?compaction.window,
+        },
+    },
+    KernelSwitchItem() => {
+      't': 'kernel_switch',
+      'from': item.fromKernel,
+      'to': item.toKernel,
+      'fromName': ?item.fromName,
+      'toName': ?item.toName,
+      'account': ?item.account,
+    },
     PlanItem() => {
       't': 'plan',
       'path': item.path,
@@ -315,6 +433,7 @@ abstract final class ChatCodec {
       'startedAt': ?item.startedAt?.millisecondsSinceEpoch,
       'tokens': ?item.output?.tokens,
       'speed': ?item.output?.tokensPerSecond,
+      'estimatedSpeed': ?item.output?.estimatedTokensPerSecond,
     },
   };
 
@@ -343,18 +462,21 @@ abstract final class ChatCodec {
         worked: duration('worked'),
         stopped: json['stopped'] == true,
         sentAt: time('at'),
+        finishedAt: time('finishedAt'),
         fromAgent: json['agent'] as String?,
-        usage: switch (json['usage']) {
-          final Map<String, Object?> usage => TurnUsage(
-            inputTokens: (usage['in'] as num?)?.toInt(),
-            outputTokens: (usage['out'] as num?)?.toInt(),
-            tokensPerSecond: (usage['speed'] as num?)?.toDouble(),
-            costUsd: (usage['cost'] as num?)?.toDouble(),
-          ),
-          _ => null,
-        },
+        fromSession: json['agentSession'] as String?,
+        usage: _decodeUsage(json['usage']),
       ),
-      'text' => AssistantTextItem(text('text')),
+      'text' => AssistantTextItem(
+        ReplySuggestions.write(text('text'), [
+          for (final said in json['suggest'] as List? ?? const [])
+            if (said is String) said,
+        ]),
+        at: time('at'),
+        finalReply: json['final'] == true,
+        worked: duration('worked'),
+        usage: _decodeUsage(json['usage']),
+      ),
       'thinking' => ThinkingItem(
         text: text('text'),
         tokens: number('tokens') ?? 0,
@@ -373,6 +495,21 @@ abstract final class ChatCodec {
         tool: optional('tool'),
         images: _decodeImages(json['images']),
         input: switch ((json['making'], json['browse'])) {
+          _ when json['todos'] is List => {
+            'todos': [
+              for (final todo in json['todos'] as List)
+                if (todo is Map)
+                  {
+                    'content': '${todo['content'] ?? ''}',
+                    'status': '${todo['status'] ?? 'pending'}',
+                  },
+            ],
+          },
+          _ when json['task'] is Map => {
+            for (final key in const ['taskId', 'status', 'subject'])
+              if ((json['task'] as Map)[key] case final String value)
+                key: value,
+          },
           _ when json['sticker'] is String => {'sticker': json['sticker']},
           _ when json['url'] is String => {'url': json['url']},
           _ when json['sent'] is String => {
@@ -411,10 +548,28 @@ abstract final class ChatCodec {
         ],
         result: optional('result'),
         background: json['background'] == true,
+        ranBefore: duration('ranBefore'),
       ),
       'notice' => NoticeItem(
         named(NoticeKind.values, 'kind', NoticeKind.info),
         text('text'),
+        compaction: switch (json['compaction']) {
+          final Map<String, Object?> note => CompactionNote(
+            auto: note['auto'] == true,
+            tooLong: note['tooLong'] == true,
+            before: (note['before'] as num?)?.toInt(),
+            after: (note['after'] as num?)?.toInt(),
+            window: (note['window'] as num?)?.toInt(),
+          ),
+          _ => null,
+        },
+      ),
+      'kernel_switch' => KernelSwitchItem(
+        fromKernel: text('from'),
+        toKernel: text('to'),
+        fromName: optional('fromName'),
+        toName: optional('toName'),
+        account: optional('account'),
       ),
       'plan' => PlanItem(
         path: text('path'),
@@ -455,6 +610,8 @@ abstract final class ChatCodec {
           final num tokens => TurnOutput(
             tokens: tokens.toInt(),
             tokensPerSecond: (json['speed'] as num?)?.toDouble(),
+            estimatedTokensPerSecond: (json['estimatedSpeed'] as num?)
+                ?.toDouble(),
           ),
           _ => null,
         },
@@ -483,6 +640,25 @@ abstract final class ChatCodec {
           number: (image['n'] as num?)?.toInt(),
         ),
   ];
+
+  static Map<String, Object?> _encodeUsage(TurnUsage usage) => {
+    'in': ?usage.inputTokens,
+    'out': ?usage.outputTokens,
+    'speed': ?usage.tokensPerSecond,
+    'cost': ?usage.costUsd,
+  };
+
+  static TurnUsage? _decodeUsage(Object? raw) => switch (raw) {
+    final Map<String, Object?> usage => TurnUsage(
+      inputTokens: (usage['in'] as num?)?.toInt(),
+      outputTokens: (usage['out'] as num?)?.toInt(),
+      tokensPerSecond: (usage['speed'] as num?)?.toDouble(),
+      costUsd: (usage['cost'] as num?)?.toDouble(),
+    ),
+    _ => null,
+  };
+
+  static String _same(String id) => id;
 
   static String? _head(String? text) => text == null || text.length <= maxOutput
       ? text

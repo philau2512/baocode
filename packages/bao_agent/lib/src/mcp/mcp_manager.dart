@@ -9,6 +9,7 @@ import '../engine/session.dart';
 import '../hooks/hooks.dart';
 import '../util/cancel.dart';
 import '../util/json.dart';
+import '../util/processes.dart';
 import 'jsonrpc.dart';
 import 'oauth.dart';
 import 'transports.dart';
@@ -304,10 +305,10 @@ class McpManager {
           arguments: [
             for (final arg in asList(config['args'])) expandEnv('$arg', env),
           ],
-          environment: {
+          environment: caseFoldedEnvironment({
             ...session.commandEnvironment,
             ...strings(config['env']),
-          },
+          }),
           workingDirectory: session.cwd,
         );
     }
@@ -331,7 +332,9 @@ class McpManager {
       String? cursor;
       for (var page = 0; page < 20; page++) {
         final result = await peer.request(method, {'cursor': ?cursor}, timeout);
-        out.addAll([for (final item in asList(result[key])) asMap(item)]);
+        final items = result[key];
+        if (items is! List<Object?>) throw const FormatException();
+        out.addAll(items.map(asMap));
         cursor = asString(result['nextCursor']);
         if (cursor == null) break;
       }
@@ -339,12 +342,28 @@ class McpManager {
     }
 
     final caps = server.capabilities;
-    server.tools = caps.containsKey('tools') || caps.isEmpty
-        ? await all(
-            'tools/list',
-            'tools',
-          ).catchError((_) => <Map<String, Object?>>[])
-        : const [];
+    if (caps.containsKey('tools') || caps.isEmpty) {
+      try {
+        final tools = await all('tools/list', 'tools');
+        if (server.peer != peer || peer.closed) return;
+        server
+          ..tools = tools
+          ..error = null;
+      } on McpUnauthorized {
+        rethrow;
+      } on Object catch (error) {
+        if (server.peer != peer || peer.closed) return;
+        // Keep other capabilities and the last successful list on refresh.
+        // A server's error body can contain credentials: show only its code.
+        server.error = switch (error) {
+          JsonRpcError(code: -32601) when caps.isEmpty => null,
+          JsonRpcError(code: final code?) => 'tools/list failed (code $code)',
+          JsonRpcTimeout() => 'tools/list timed out',
+          FormatException() => 'tools/list: invalid response',
+          _ => 'tools/list failed',
+        };
+      }
+    }
     server.resources = caps.containsKey('resources')
         ? await all(
             'resources/list',

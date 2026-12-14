@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -164,10 +165,15 @@ class Win32Window {
   // so once the window shows (CheckFrameShown), the border goes inside.
   bool frame_inside_ = false;
 
-  // Whether DWM shows more of the border outside the client than its one
-  // pixel of outline, the window shown and neither maximized nor full screen:
-  // if so, the border is moved inside (see frame_inside_), and logged.
+  // Whether DWM shows most of the border outside the client, not just its
+  // outline, the window shown and neither maximized nor full screen:
+  // if so, the border is moved inside (see frame_inside_). What it measured
+  // and decided is logged either way, each time the measure changes.
   void CheckFrameShown();
+
+  // The measure CheckFrameShown last logged: the pixels of the border shown,
+  // and the border's width.
+  SIZE frame_logged_ = {-1, -1};
 
   // The content sized to the client, as the window's size changes.
   //
@@ -196,8 +202,13 @@ class Win32Window {
 
   // Moves the content to |rect|: how long that took, in milliseconds — as
   // long as the engine waits, or longer, when it gave up waiting for a frame
-  // of the new size.
-  long long MoveContent(const RECT& rect);
+  // of the new size — and whether another MoveContent re-entered while the
+  // engine pumped tasks waiting for that frame.
+  struct MoveResult {
+    long long waited_ms = 0;
+    bool reentered = false;
+  };
+  MoveResult MoveContent(const RECT& rect);
 
   // ResyncContent in |milliseconds|.
   void ScheduleResync(UINT milliseconds);
@@ -212,6 +223,12 @@ class Win32Window {
   // SizeContent), and how many times ResyncContent tried in vain since.
   bool resync_pending_ = false;
   int resync_attempts_ = 0;
+
+  // Nesting depth and monotonic counter of MoveContent calls, to detect
+  // re-entrant resizes triggered while the engine pumps its task runner
+  // during OnWindowSizeChanged (PollOnce).
+  int content_move_depth_ = 0;
+  uint64_t content_move_gen_ = 0;
 
   // Whether the user is moving or sizing the window: a resync waits for the
   // end.

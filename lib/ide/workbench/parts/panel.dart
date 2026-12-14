@@ -180,11 +180,8 @@ class PanelPart extends StatelessWidget {
   }
 
   Future<String?> _textOf(String path) async {
-    for (final doc in options.workspace.documents) {
-      if (doc.path == path) return doc.text;
-    }
     try {
-      return await options.workspace.files.read(path);
+      return await options.workspace.readDocumentText(path);
     } catch (_) {
       return null;
     }

@@ -61,11 +61,16 @@ void main() {
     expect(find.byType(UsageCallDetail), findsOneWidget);
     final opened = tester.element(find.byType(UsageCallDetail));
 
-    // A newer call kept: the same ones read again as new objects, one more
-    // above them.
+    // A newer call kept: the same ones read again, one more above them.
+    // Read from their files (another day's, or after a restart) they are
+    // new objects, as decoded here: the row open stays open by its key.
     ledger.record(_call(now.add(const Duration(seconds: 9)), 'model-c'));
-    final again = await tester.runAsync(() => ledger.ofSession('s1'));
-    expect(identical(again![0], first[0]), isFalse);
+    final again = [
+      for (final call in (await tester.runAsync(() => ledger.ofSession('s1')))!)
+        UsageCall.decode(call.encode())!,
+    ];
+    expect(again, hasLength(3));
+    expect(identical(again[0], first[0]), isFalse);
     await tester.pumpWidget(_app(again, ledger));
 
     expect(find.byType(UsageCallDetail), findsOneWidget);
@@ -144,5 +149,75 @@ void main() {
     await tester.pumpWidget(_app([cancelled], ledger));
     expect(find.textContaining('已取消'), findsOneWidget);
     expect(find.textContaining('499'), findsNothing);
+  });
+
+  testWidgets('same-millisecond calls have distinct keys and open state', (
+    tester,
+  ) async {
+    final at = DateTime(2026, 11, 30, 18, 0, 0, 123);
+    final ledger = UsageLedger(MemoryUsageStorage(), clock: () => at);
+    addTearDown(ledger.dispose);
+
+    UsageCall aux(DateTime time, {int output = 50}) => UsageCall(
+      at: time,
+      duration: const Duration(milliseconds: 400),
+      status: 200,
+      provider: 'relay',
+      model: 'model-a',
+      session: 's1',
+      requestClass: UsageClass.auxiliary,
+      input: 100,
+      output: output,
+    );
+
+    final initial = [
+      aux(at.subtract(const Duration(seconds: 5)), output: 1),
+      aux(at, output: 10),
+      aux(at, output: 20),
+      aux(at.add(const Duration(seconds: 5)), output: 30),
+    ];
+    await tester.pumpWidget(_app(initial, ledger));
+    expect(tester.takeException(), isNull);
+
+    // Opening one of the two same-millisecond calls opens only that row.
+    await tester.tap(find.byType(UsageClassTag).at(1));
+    await tester.pump();
+    expect(find.byType(UsageCallDetail), findsOneWidget);
+    final opened = tester.element(find.byType(UsageCallDetail));
+
+    // A newer call arrives and shifts the list: no duplicate-key error and
+    // the opened same-millisecond row stays open.
+    final shifted = [
+      for (final call in [
+        ...initial.skip(1),
+        aux(at.add(const Duration(seconds: 10)), output: 40),
+      ])
+        UsageCall.decode(call.encode())!,
+    ];
+    await tester.pumpWidget(_app(shifted, ledger));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(UsageCallDetail), findsOneWidget);
+    expect(tester.element(find.byType(UsageCallDetail)), same(opened));
+  });
+
+  testWidgets('underway and kept calls sharing a timestamp do not collide', (
+    tester,
+  ) async {
+    final at = DateTime(2026, 11, 30, 18, 0, 0, 456);
+    final ledger = UsageLedger(MemoryUsageStorage(), clock: () => at);
+    addTearDown(ledger.dispose);
+
+    final kept = _call(at, 'model-a');
+    final live = UsageCall(
+      at: at,
+      duration: const Duration(seconds: 1),
+      status: 0,
+      provider: 'relay',
+      model: 'model-a',
+      session: 's1',
+    );
+    await tester.pumpWidget(_app([kept], ledger, underway: [live, live]));
+    expect(tester.takeException(), isNull);
+    expect(find.byType(UsageClassTag), findsNWidgets(3));
   });
 }

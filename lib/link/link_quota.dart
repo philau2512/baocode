@@ -1,0 +1,242 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show ChangeNotifier, Listenable;
+
+import '../chat/chat_session.dart';
+import '../kernel/agent_kernel.dart' show KernelChoiceKind;
+import '../kernel/antigravity/agy_runtime.dart'
+    show AgyQuota, AgyRuntime, agyLocalQuotaUpdates, maskEmail;
+import '../kernel/kernel_types.dart';
+import '../models/antigravity/agy_quota_windows.dart';
+import '../models/codex/codex_service.dart';
+import '../models/codex/codex_usage.dart';
+import '../models/model_provider.dart';
+import '../models/model_providers.dart';
+
+/// A conversation's quota as the phone reads it (see
+/// [LinkSessionUpdate.quota]): on a model of ChatGPT accounts, theirs, as
+/// the bar under the composer has it (ChatQuotaBar); on Antigravity ACP,
+/// its CLI quota pools; on Claude's own, the plan's limits, as its kernel
+/// tells them.
+class LinkQuota {
+  LinkQuota({
+    required this.providers,
+    required this.codex,
+    AgyRuntime Function()? agy,
+    Stream<AgyQuota?>? agyUpdates,
+  }) : _agy = agy ?? (() => AgyRuntime.local),
+       _agyChanges = _StreamListenable(agyUpdates ?? agyLocalQuotaUpdates);
+
+  final ModelProviders providers;
+  final CodexService codex;
+  final AgyRuntime Function() _agy;
+  final _StreamListenable<AgyQuota?> _agyChanges;
+
+  /// Tells when what [of] gives may have changed, but for the session's
+  /// own (its limits, its model).
+  late final Listenable changes = Listenable.merge([
+    providers,
+    codex,
+    _agyChanges,
+  ]);
+
+  /// The provider of [session]'s model, when it has ChatGPT accounts.
+  ModelProvider? _provider(ChatSession session) {
+    final ref = parseModelRef(session.selected(KernelChoiceKind.model));
+    return switch (providers.provider(ref?.provider)) {
+      final provider?
+          when provider.protocol.usesAccounts && provider.accounts.isNotEmpty =>
+        provider,
+      _ => null,
+    };
+  }
+
+  /// The provider of [session]'s model, when it is Antigravity CLI (ACP).
+  ModelProvider? _agyProvider(ChatSession session) {
+    final ref = parseModelRef(session.selected(KernelChoiceKind.model));
+    return switch (providers.provider(ref?.provider)) {
+      final provider? when provider.protocol == ProviderProtocol.agy =>
+        provider,
+      _ => null,
+    };
+  }
+
+  /// [session]'s quota now; null when it has none told here (another
+  /// provider's model, an API key).
+  Map<String, Object?>? of(ChatSession session) {
+    if (_provider(session) case final provider?) {
+      return _accounts(session, provider);
+    }
+    if (_agyProvider(session) case final provider?) {
+      return _agyQuota(session, provider);
+    }
+    // Another provider's model: its limits are its own.
+    if (parseModelRef(session.selected(KernelChoiceKind.model)) != null) {
+      return null;
+    }
+    final limits = session.stats?.limits ?? const <RateLimitWindow>[];
+    if (limits.isEmpty) return null;
+    final now = DateTime.now();
+    final full = [
+      for (final limit in limits)
+        if (limit.utilization >= 1 && (limit.resetsAt?.isAfter(now) ?? false))
+          limit.resetsAt!,
+    ];
+    final back =
+        session.usageLimitResetsAt ??
+        full.fold<DateTime?>(
+          null,
+          (latest, at) => latest == null || at.isAfter(latest) ? at : latest,
+        );
+    return {
+      'provider': session.models?.selected.group?.label ?? 'Claude',
+      'back': ?back?.millisecondsSinceEpoch,
+      'accounts': [
+        {
+          'windows': [for (final limit in limits) _limit(limit)],
+        },
+      ],
+    };
+  }
+
+  /// Asked again: the accounts', [force]d however lately they were
+  /// learned; the plan's only [force]d, as the user asks (with no agent
+  /// running, its kernel starts one to ask), and at most so often.
+  Future<void> refresh(ChatSession session, {bool force = true}) async {
+    if (_provider(session) case final provider?) {
+      await codex.refreshUsage(provider, force: force);
+    } else if (_agyProvider(session) != null) {
+      await _agy().quota(refresh: force);
+      _agyChanges.ping();
+    } else if (force &&
+        parseModelRef(session.selected(KernelChoiceKind.model)) == null) {
+      await session.refreshUsage();
+    }
+  }
+
+  Map<String, Object?> _agyQuota(ChatSession session, ModelProvider provider) {
+    final runtime = _agy();
+    final model = parseModelRef(session.selected(KernelChoiceKind.model))
+        ?.model;
+    final quota = runtime.cachedQuota;
+    final windows = quota == null
+        ? const <CodexWindow>[]
+        : agyQuotaWindowsFor(quota, model, models: provider.models);
+    final until = agyQuotaLimitedUntil(windows, DateTime.now());
+    final rawAccount = runtime.signedInAccount?.trim();
+    final account = rawAccount != null && rawAccount.isNotEmpty
+        ? maskEmail(rawAccount)
+        : null;
+    return {
+      'provider': provider.name,
+      'back': ?until?.millisecondsSinceEpoch,
+      'accounts': [
+        {
+          'name': ?account,
+          'until': ?until?.millisecondsSinceEpoch,
+          'at': ?quota?.fetchedAt.millisecondsSinceEpoch,
+          'windows': [
+            for (final window in windows)
+              {
+                'minutes': ?window.minutes,
+                'name': ?window.name,
+                'left': window.leftPercent.round(),
+                'resets': ?window.resetsAt?.millisecondsSinceEpoch,
+              },
+          ],
+        },
+      ],
+    };
+  }
+
+  Map<String, Object?> _accounts(ChatSession session, ModelProvider provider) {
+    final model = parseModelRef(session.selected(KernelChoiceKind.model))
+        ?.model;
+    final current = codex
+        .accountForModel(provider, session: session.sessionId, model: model)
+        ?.id;
+    return {
+      'provider': provider.name,
+      'back': ?codex.backAtFor(provider, model: model)?.millisecondsSinceEpoch,
+      'accounts': [
+        for (final account in provider.accounts)
+          if (codex.usage(provider.id, account.id) case final usage)
+            {
+              'name': account.displayName,
+              'plan': ?(usage?.plan ?? account.plan),
+              if (account.id == current) 'current': true,
+              if (!account.enabled || codex.signedOut(provider.id, account.id))
+                'off': true,
+              'until': ?codex
+                  .limitedUntilFor(provider.id, account.id, model: model)
+                  ?.millisecondsSinceEpoch,
+              'error': ?codex.error(provider.id, account.id),
+              'at': ?usage?.at.millisecondsSinceEpoch,
+              'windows': [
+                // Those of the conversation's model, where an account's
+                // quota is of some (Antigravity's groups).
+                for (final window
+                    in usage?.windowsFor(model) ?? const <CodexWindow>[])
+                  {
+                    'minutes': ?window.minutes,
+                    'name': ?window.name,
+                    'left': window.leftPercent.round(),
+                    'resets': ?window.resetsAt?.millisecondsSinceEpoch,
+                  },
+              ],
+            },
+      ],
+    };
+  }
+
+  /// A limit as Claude Code names it (`5-hour limit`, `Weekly Opus
+  /// limit`): how long, and of what, for the phone to say in its words.
+  static Map<String, Object?> _limit(RateLimitWindow limit) {
+    final label = limit.label;
+    final scoped = RegExp(r'^Weekly (.+) limit$').firstMatch(label);
+    final resets = limit.resetsAt;
+    // Past its reset, the window starts over.
+    final over = resets != null && !resets.isAfter(DateTime.now());
+    return {
+      ...switch (label) {
+        '5-hour limit' => {'minutes': 300},
+        'Weekly limit' => {'minutes': 10080},
+        _ when scoped != null => {'minutes': 10080, 'name': scoped.group(1)},
+        _ => {'name': label},
+      },
+      'left': over
+          ? 100
+          : ((1 - limit.utilization) * 100).clamp(0, 100).round(),
+      'resets': ?resets?.millisecondsSinceEpoch,
+    };
+  }
+}
+
+/// Bridges a broadcast [Stream] to [Listenable], subscribing only while it has
+/// active listeners.
+class _StreamListenable<T> extends ChangeNotifier {
+  _StreamListenable(this._stream);
+
+  final Stream<T> _stream;
+  StreamSubscription<T>? _subscription;
+
+  void ping() => notifyListeners();
+
+  @override
+  void addListener(void Function() listener) {
+    final had = hasListeners;
+    super.addListener(listener);
+    if (!had && hasListeners) {
+      _subscription = _stream.listen((_) => notifyListeners());
+    }
+  }
+
+  @override
+  void removeListener(void Function() listener) {
+    super.removeListener(listener);
+    if (!hasListeners) {
+      unawaited(_subscription?.cancel());
+      _subscription = null;
+    }
+  }
+}

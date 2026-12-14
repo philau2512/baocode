@@ -6,11 +6,13 @@ import 'package:flutter/widgets.dart';
 
 import '../../../extensions/ui/extension_detail.dart';
 import '../../../extensions/ui/extensions_view.dart';
+import '../../../extensions/ui/server_suggestions.dart';
 import '../../../keybindings/keybinding_service.dart';
 import '../../../l10n/l10n.dart';
 import '../../../theme/codicons.dart';
 import '../../../theme/workbench_theme.dart';
 import '../../../workspace/islands.dart';
+import '../../extensions/ide_extensions.dart';
 import '../../extensions/ide_extensions_view.dart';
 import '../../ide_tab_bar.dart';
 import '../../services/extensions_view.dart';
@@ -57,6 +59,7 @@ class ExtensionsViewPart extends StatelessWidget {
           session: service.session,
           recommended: language.recommendedServers(),
           onInstalled: language.startServer,
+          beforeUninstall: language.stopServer,
           onError: service.host.report,
           background: background,
         ),
@@ -121,13 +124,17 @@ class ExtensionPageTab extends StatelessWidget {
 /// A theme extension's page, in the editors' place while its tab is the
 /// one in front.
 class ExtensionPageView extends StatelessWidget {
-  const ExtensionPageView({super.key, required this.service});
+  const ExtensionPageView({super.key, required this.service, this.language});
 
   final ExtensionsViewService service;
+
+  /// Where a language server installed from the page is started at once.
+  final LanguageService? language;
 
   @override
   Widget build(BuildContext context) {
     final entry = service.page!;
+    final l10n = context.l10n;
     return ColoredBox(
       color: themeColors['editor.background'],
       child: ExtensionDetailPage(
@@ -135,8 +142,57 @@ class ExtensionPageView extends StatelessWidget {
         model: service.themes!.model,
         id: entry.id,
         onError: service.reportMessage,
+        serversFor: (languageIds) => _serversFor(languageIds, l10n),
+        installServer: _installServer,
       ),
     );
+  }
+
+  /// The catalog's servers serving [languageIds], the languages the
+  /// extension's page shows it contributes.
+  Future<List<ExtensionServerSuggestion>> _serversFor(
+    Set<String> languageIds,
+    AppLocalizations l10n,
+  ) async {
+    final session = service.session;
+    if (session.extensions == null) await session.refresh();
+    final found = <ExtensionServerSuggestion>[];
+    for (final extension in session.extensions ?? const <IdeExtension>[]) {
+      // The catalog names languages by id (`yaml`), mason's registry by
+      // name (`YAML`).
+      final languages = [
+        for (final language in extension.languages)
+          if (languageIds.contains(language.toLowerCase())) language,
+      ];
+      if (languages.isEmpty) continue;
+      found.add(
+        ExtensionServerSuggestion(
+          id: extension.id,
+          languages: languages,
+          installed: extension.installed,
+          installable:
+              extension.state == IdeExtensionState.installable &&
+              extension.missingRuntime == null,
+          reason: extension.localizedStatus(l10n),
+        ),
+      );
+    }
+    return found;
+  }
+
+  /// Installs the server [id], and starts it now for the open documents.
+  Future<void> _installServer(String id) async {
+    final session = service.session;
+    IdeExtension? found;
+    for (final extension in session.extensions ?? const <IdeExtension>[]) {
+      if (extension.id == id) {
+        found = extension;
+        break;
+      }
+    }
+    if (found == null) return;
+    await session.install(found);
+    language?.startServer(id);
   }
 }
 

@@ -105,7 +105,8 @@ void _awaitClient(
 }
 
 /// The files of the project at [root] on [host].
-class RemoteIdeFileService implements IdeHostFiles, IdeRangeFiles {
+class RemoteIdeFileService
+    implements IdeHostFiles, IdeRangeFiles, IdeEncodedFiles {
   RemoteIdeFileService(this.host, this.root);
 
   final SshHost host;
@@ -122,8 +123,38 @@ class RemoteIdeFileService implements IdeHostFiles, IdeRangeFiles {
       (await _client).read(root, path, force: force);
 
   @override
+  Future<DecodedFileText> readEncoded(
+    String path, {
+    bool force = false,
+    String? encoding,
+    String defaultEncoding = TextEncodings.utf8Id,
+    bool autoGuess = true,
+  }) async => (await _client).readEncoded(
+    root,
+    path,
+    force: force,
+    encoding: encoding,
+    defaultEncoding: defaultEncoding,
+    autoGuess: autoGuess,
+  );
+
+  @override
   Future<void> write(String path, String text, {String? expectedText}) async =>
       (await _client).write(root, path, text, expectedText: expectedText);
+
+  @override
+  Future<void> writeEncoded(
+    String path,
+    String text, {
+    String? expectedText,
+    String? encoding,
+  }) async => (await _client).writeEncoded(
+    root,
+    path,
+    text,
+    expectedText: expectedText,
+    encoding: encoding,
+  );
 
   @override
   Future<void> create(String path, {bool directory = false}) async =>
@@ -159,6 +190,10 @@ class RemoteIdeFileService implements IdeHostFiles, IdeRangeFiles {
   @override
   Future<int> sizeOf(List<String> paths, {int? limit}) async =>
       (await _client).sizeOf(paths, limit: limit);
+
+  @override
+  Future<void> appendBytes(String path, int offset, Uint8List bytes) async =>
+      (await _client).appendBytes(root, path, offset, bytes);
 
   @override
   Stream<void> watchDirectory(String directory) => resilientStream(
@@ -314,6 +349,14 @@ class RemotePtyAdapter extends Pty {
 
   @override
   void kill([PtySignal signal = PtySignal.hangup]) => _pty.kill(signal.number);
+
+  // The terminal's flow control, carried to the host: what waits to be
+  // parsed holds the program there, not the connection.
+  @override
+  void pause() => _pty.pause();
+
+  @override
+  void resume() => _pty.resume();
 }
 
 /// A language server's process on the remote host.

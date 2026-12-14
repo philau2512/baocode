@@ -249,19 +249,35 @@ List<PromptCommand> loadPromptCommands({
   // The project's first: they win over the user's of the same name.
   final projectDirs = <String>[];
   for (var dir = p.normalize(cwd); ; dir = p.dirname(dir)) {
-    projectDirs.add(p.join(dir, '.claude'));
+    projectDirs.add(dir);
     if (p.dirname(dir) == dir || p.equals(dir, paths.home)) break;
   }
-  for (final dir in [
-    ...projectDirs,
-    for (final d in additional) p.join(d, '.claude'),
-  ]) {
-    if (p.equals(dir, paths.configDir)) continue;
-    _skills(p.join(dir, 'skills'), 'project', null).forEach(add);
-    _commands(p.join(dir, 'commands'), 'project', null).forEach(add);
+  final roots = [...projectDirs, ...additional];
+  for (final root in roots) {
+    final claudeDir = p.join(root, '.claude');
+    if (!p.equals(claudeDir, paths.configDir)) {
+      _skills(p.join(claudeDir, 'skills'), 'project', null).forEach(add);
+      _commands(p.join(claudeDir, 'commands'), 'project', null).forEach(add);
+    }
+    for (final agentFolder in const ['.agent', '.agents']) {
+      final agentDir = p.join(root, agentFolder);
+      _skills(p.join(agentDir, 'skills'), 'project', null).forEach(add);
+      _commands(p.join(agentDir, 'workflows'), 'project', null).forEach(add);
+    }
   }
   _skills(p.join(paths.configDir, 'skills'), 'user', null).forEach(add);
   _commands(p.join(paths.configDir, 'commands'), 'user', null).forEach(add);
+  _skills(
+    p.join(paths.home, '.gemini', 'antigravity', 'skills'),
+    'user',
+    null,
+  ).forEach(add);
+  _skills(p.join(paths.home, '.agents', 'skills'), 'user', null).forEach(add);
+  _commands(
+    p.join(paths.home, '.gemini', 'antigravity', 'global_workflows'),
+    'user',
+    null,
+  ).forEach(add);
   for (final plugin in plugins) {
     for (final dir in plugin.folders('skills', 'skills')) {
       _skills(dir, 'plugin', plugin).forEach(add);
@@ -331,9 +347,15 @@ List<PromptCommand> _skills(String folder, String source, Plugin? plugin) {
   final dir = Directory(folder);
   if (!dir.existsSync()) return const [];
   final out = <PromptCommand>[];
-  final entries =
-      dir.listSync(followLinks: true).whereType<Directory>().toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+  final entries = [
+    for (final entry in dir.listSync(followLinks: true))
+      if (entry is Directory)
+        entry
+      // One the listing could not follow (a Windows junction or link to a
+      // folder, as some skill managers install them), followed once more.
+      else if (entry is Link && FileSystemEntity.isDirectorySync(entry.path))
+        Directory(entry.path),
+  ]..sort((a, b) => a.path.compareTo(b.path));
   for (final skillDir in entries) {
     final file = File(p.join(skillDir.path, 'SKILL.md'));
     if (!file.existsSync()) continue;

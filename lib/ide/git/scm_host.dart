@@ -18,6 +18,12 @@ abstract interface class IdeScmHost {
   /// The repository shown: the one CHANGES lists alone, the graph's.
   IdeGitRepository? get git;
 
+  /// Whether CHANGES lists each of [repositories] rather than [git] alone:
+  /// a folder's project whose own folder is no repository, its repositories
+  /// in its subfolders (as VS Code lists them). A workspace's folders', and
+  /// a folder that is one, list the repository shown alone.
+  bool get listsEveryRepository;
+
   /// Makes [git] the one shown, as a click on its rows does.
   void selectRepository(IdeGitRepository git);
 

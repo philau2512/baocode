@@ -47,16 +47,60 @@ void main() {
     expect(report.level, ExtensionCapabilityLevel.full);
   });
 
-  test('an extension without a theme is not supported', () async {
+  test('an extension declaring languages and grammars is supported: its code '
+      'will not run, and what else it contributes is not used', () async {
     final report = await _analyze('$_fixtures/language');
-    expect(report.level, ExtensionCapabilityLevel.unsupported);
-    expect(report.installable, isFalse);
+    expect(report.level, ExtensionCapabilityLevel.partial);
+    expect(report.installable, isTrue);
     expect(
       report.findings,
       containsAll(const [
         CapabilityFinding(CapabilityFindingKind.code),
-        CapabilityFinding(CapabilityFindingKind.contribution, 'languages'),
+        CapabilityFinding(CapabilityFindingKind.contribution, 'walkthroughs'),
       ]),
+    );
+  });
+
+  test('a grammar without code is fully supported', () {
+    final report = analyzeExtensionCapabilities(
+      fakeManifest(
+        'acme.grammars',
+        manifest: {
+          'contributes': {
+            'languages': [
+              {'id': 'acme-lang', 'extensions': ['.acme']},
+            ],
+            'grammars': [
+              {
+                'language': 'acme-lang',
+                'scopeName': 'source.acme',
+                'path': './syntaxes/acme.json',
+              },
+            ],
+          },
+        },
+      ),
+    );
+    expect(report.level, ExtensionCapabilityLevel.full);
+    expect(report.findings, isEmpty);
+    expect(report.installable, isTrue);
+  });
+
+  test('declarations BaoCode does not read alone are not supported', () {
+    final manifest = fakeManifest(
+      'acme.snippets',
+      manifest: {
+        'contributes': {
+          'snippets': [
+            {'language': 'acme-lang', 'path': './snippets/acme.json'},
+          ],
+        },
+      },
+    );
+    expect(hasLanguageContributions(manifest), isFalse);
+    expect(
+      analyzeExtensionCapabilities(manifest).level,
+      ExtensionCapabilityLevel.unsupported,
     );
   });
 

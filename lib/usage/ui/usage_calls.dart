@@ -153,41 +153,78 @@ class _UsageCallsListState extends State<UsageCallsList> {
     for (final call in [...calls, ...widget.underway]) {
       if (call.total > scale) scale = call.total;
     }
-    return Column(
+    // Concurrent calls can share the same millisecond, session, agent and
+    // model (or appear in underway and calls during handoff): disambiguate
+    // oldest-first so existing rows keep their keys as newer calls arrive,
+    // and separate underway rows from kept ones so Column never sees
+    // duplicate keys.
+    final start = calls.length - count;
+    final seenCalls = <Object, int>{};
+    final callKeys = List<Object>.generate(count, (i) {
+      final base = _keyOf(calls[start + i]);
+      final occurrence = seenCalls[base] ?? 0;
+      seenCalls[base] = occurrence + 1;
+      return ('call', base, occurrence);
+    });
+    final seenUnderway = <Object, int>{};
+    final underwayKeys = List<Object>.generate(widget.underway.length, (i) {
+      final base = _keyOf(widget.underway[i]);
+      final occurrence = seenUnderway[base] ?? 0;
+      seenUnderway[base] = occurrence + 1;
+      return ('underway', base, occurrence);
+    });
+    // A kept call's row as last built, while its call and what it shows
+    // are the same: the same widget, so that it is not built again. The
+    // list is built again each second while a call is under way.
+    final rows = <Object, _CallRow>{};
+    _CallRow row(UsageCall call, Object key) {
+      final open = _open == key;
+      final session = widget.showSession
+          ? widget.sessionLabel?.call(call)
+          : null;
+      final last = _rows[key];
+      if (last != null &&
+          identical(last.call, call) &&
+          last.wide == wide &&
+          last.barColumn == barColumn &&
+          last.scale == scale &&
+          last.open == open &&
+          last.session == session &&
+          last.ledger == widget.ledger) {
+        return rows[key] = last;
+      }
+      return rows[key] = _CallRow(
+        key: ValueKey(key),
+        wide: wide,
+        barColumn: barColumn,
+        scale: scale,
+        call: call,
+        open: open,
+        session: session,
+        ledger: widget.ledger,
+        onTap: () => setState(() => _open = _open == key ? null : key),
+      );
+    }
+
+    final list = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (wide) _CallHeader(barColumn: barColumn),
-        for (final call in widget.underway.reversed)
+        for (var i = widget.underway.length - 1; i >= 0; i--)
           _CallRow(
-            key: ValueKey(_keyOf(call)),
+            key: ValueKey(underwayKeys[i]),
             wide: wide,
             barColumn: barColumn,
             scale: scale,
-            call: call,
+            call: widget.underway[i],
             open: false,
             underway: true,
             session: widget.showSession
-                ? widget.sessionLabel?.call(call)
+                ? widget.sessionLabel?.call(widget.underway[i])
                 : null,
             ledger: widget.ledger,
           ),
-        for (final call in calls.reversed.take(count))
-          _CallRow(
-            key: ValueKey(_keyOf(call)),
-            wide: wide,
-            barColumn: barColumn,
-            scale: scale,
-            call: call,
-            open: _open == _keyOf(call),
-            session: widget.showSession
-                ? widget.sessionLabel?.call(call)
-                : null,
-            ledger: widget.ledger,
-            onTap: () => setState(() {
-              final key = _keyOf(call);
-              _open = _open == key ? null : key;
-            }),
-          ),
+        for (var i = count - 1; i >= 0; i--) row(calls[start + i], callKeys[i]),
         if (count < calls.length)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -215,7 +252,12 @@ class _UsageCallsListState extends State<UsageCallsList> {
           ),
       ],
     );
+    _rows = rows;
+    return list;
   }
+
+  /// The kept calls' rows as last built, by [_keyOf].
+  Map<Object, _CallRow> _rows = const {};
 }
 
 /// The columns of a wide [UsageCallsList]: the numbers' widths.
