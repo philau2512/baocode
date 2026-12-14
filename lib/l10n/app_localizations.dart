@@ -2194,6 +2194,12 @@ abstract class AppLocalizations {
   /// **'Word Wrap'**
   String get menuWordWrap;
 
+  /// No description provided for @codeWrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrap'**
+  String get codeWrap;
+
   /// No description provided for @cmdToggleMinimap.
   ///
   /// In en, this message translates to:
@@ -19899,23 +19905,11 @@ abstract class AppLocalizations {
   /// **'Marked as unread'**
   String get stashNewsMarked;
 
-  /// No description provided for @stashNewsOther.
-  ///
-  /// In en, this message translates to:
-  /// **'{news} (not about you)'**
-  String stashNewsOther(String news);
-
   /// No description provided for @stashNewsSidebar.
   ///
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 update about you} other{{count} updates about you}}'**
   String stashNewsSidebar(int count);
-
-  /// No description provided for @stashFilterAllNews.
-  ///
-  /// In en, this message translates to:
-  /// **'Any updates'**
-  String get stashFilterAllNews;
 
   /// No description provided for @stashMarkSeen.
   ///

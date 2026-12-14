@@ -27,6 +27,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart' show AppColors;
+import '../theme/code_font.dart';
 import '../theme/codicons.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import 'ide_hover.dart';
@@ -344,15 +345,22 @@ class _PaneViewState extends State<_PaneView> {
                             constraints: BoxConstraints(
                               maxWidth: constraints.maxWidth,
                             ),
-                            child: Text(
-                              pane.title,
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: IdePaneColors.headerForeground,
+                            child: ListenableBuilder(
+                              // The header follows the explorer's rows' size.
+                              listenable: Listenable.merge([
+                                CodeFont.explorerSize,
+                                CodeFont.chatFontSize,
+                              ]),
+                              builder: (context, _) => Text(
+                                pane.title,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: CodeFont.explorerFontSize,
+                                  fontWeight: FontWeight.w600,
+                                  color: IdePaneColors.headerForeground,
+                                ),
                               ),
                             ),
                           ),
@@ -507,9 +515,10 @@ class IdePaneAction extends StatelessWidget {
       IdeActionButton(icon: icon, tooltip: tooltip, onPressed: onPressed);
 }
 
-/// A view container's 35px title (Modern UI: 12px semibold, as cased,
-/// inset 12px) and its [actions]. Beside an editor's tabs (the chat
-/// window's side panel), a line under it in [border], as under theirs.
+/// A view container's 35px title (Modern UI: semibold, as cased, inset
+/// 12px, at the file explorer's rows' size) and its [actions]. Beside an
+/// editor's tabs (the chat window's side panel), a line under it in
+/// [border], as under theirs.
 class IdeViewTitle extends StatelessWidget {
   const IdeViewTitle(
     this.title, {
@@ -537,33 +546,47 @@ class IdeViewTitle extends StatelessWidget {
     // Not islands (see [IslandStyle]): upstream's, `sideBarTitle.foreground`
     // and its actions against the edge.
     final islands = Islands.on(context);
-    final text = Text(
-      title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: islands ? foreground : themeColors['sideBarTitle.foreground'],
-      ),
-    );
-    return Container(
-      height: height,
-      decoration: switch (border) {
-        final color? => BoxDecoration(
-          border: Border(bottom: BorderSide(color: color)),
-        ),
-        null => null,
+    return ListenableBuilder(
+      // The title follows the file explorer's rows' size (see [CodeFont]).
+      listenable: Listenable.merge([
+        CodeFont.explorerSize,
+        CodeFont.chatFontSize,
+      ]),
+      builder: (context, _) {
+        final text = Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: CodeFont.explorerFontSize,
+            fontWeight: FontWeight.w600,
+            color: islands
+                ? foreground
+                : themeColors['sideBarTitle.foreground'],
+          ),
+        );
+        return Container(
+          height: height,
+          decoration: switch (border) {
+            final color? => BoxDecoration(
+              border: Border(bottom: BorderSide(color: color)),
+            ),
+            null => null,
+          },
+          child: Padding(
+            padding: EdgeInsets.only(
+              left: 12,
+              right: islands ? _actionsEnd : 4,
+            ),
+            child: Row(
+              children: [
+                Expanded(child: text),
+                ...actions,
+              ],
+            ),
+          ),
+        );
       },
-      child: Padding(
-        padding: EdgeInsets.only(left: 12, right: islands ? _actionsEnd : 4),
-        child: Row(
-          children: [
-            Expanded(child: text),
-            ...actions,
-          ],
-        ),
-      ),
     );
   }
 }
