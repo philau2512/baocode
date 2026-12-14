@@ -47,6 +47,7 @@ import '../../l10n/l10n.dart';
 import '../../settings/user_settings.dart';
 import '../../theme/codicons.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/code_font.dart';
 import '../../theme/material_file_icons.dart';
 import '../../theme/workbench_theme.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
@@ -843,9 +844,12 @@ class IdeScmViewState extends State<IdeScmView>
           Expanded(
             child: ListenableBuilder(
               // The shown repositories, so a change in any of them
-              // rebuilds CHANGES.
+              // rebuilds CHANGES; and the explorer's rows' size, so the
+              // text here follows it.
               listenable: Listenable.merge([
                 for (final repo in _shownRepositories) repo,
+                CodeFont.explorerSize,
+                CodeFont.chatFontSize,
               ]),
               builder: (context, _) => git == null
                   ? _Welcome([context.l10n.scmNoProviders])
@@ -1537,7 +1541,7 @@ class IdeScmViewState extends State<IdeScmView>
           child: Text(
             context.l10n.scmTooManyChanges(IdeGitService.statusLimit),
             style: TextStyle(
-              fontSize: 12,
+              fontSize: CodeFont.explorerFontSize - 1,
               color: themeColors['descriptionForeground'],
             ),
           ),
@@ -1892,6 +1896,7 @@ class IdeScmViewState extends State<IdeScmView>
               : context.l10n.scmMessagePlaceholderBranch(_commitKey, branch),
           minLines: 1,
           maxLines: 10,
+          fontSize: CodeFont.explorerFontSize,
           lineHeight: 20,
           padding: const EdgeInsets.fromLTRB(6, 2, 6, 2),
           validation: _validationOf(git),
@@ -2332,8 +2337,8 @@ class IdeScmViewState extends State<IdeScmView>
                             maxLines: 1,
                             softWrap: false,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 13,
+                            style: TextStyle(
+                              fontSize: CodeFont.explorerFontSize,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -2499,7 +2504,7 @@ class IdeScmViewState extends State<IdeScmView>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: CodeFont.explorerFontSize,
                   color: themeColors['sideBar.foreground'],
                 ),
               ),
@@ -3413,7 +3418,7 @@ class IdeGitGraph extends StatelessWidget {
                             TextSpan(
                               text: '  ${commit.author}',
                               style: TextStyle(
-                                fontSize: 13 * .9,
+                                fontSize: CodeFont.explorerFontSize * .9,
                                 color: colors['descriptionForeground'],
                                 fontWeight: current ? FontWeight.w600 : null,
                               ),
@@ -3423,7 +3428,7 @@ class IdeGitGraph extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: CodeFont.explorerFontSize,
                         color: colors['sideBar.foreground'],
                       ),
                     ),
@@ -3558,7 +3563,7 @@ class _Welcome extends StatelessWidget {
           child: Text(
             text,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: CodeFont.explorerFontSize,
               height: 1.4,
               color: themeColors['sideBar.foreground'],
             ),
@@ -3689,7 +3694,7 @@ class _SplitButtonState extends State<_SplitButton> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: CodeFont.explorerFontSize,
                       height: 18 / 13,
                       color: foreground,
                     ),
@@ -3699,7 +3704,7 @@ class _SplitButtonState extends State<_SplitButton> {
                   Text(
                     ' $count',
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: CodeFont.explorerFontSize,
                       height: 18 / 13,
                       color: foreground,
                     ),
@@ -3835,7 +3840,10 @@ class IdeGitRefBadge extends StatelessWidget {
                     ref.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12, color: foreground),
+                    style: TextStyle(
+                      fontSize: CodeFont.explorerFontSize - 1,
+                      color: foreground,
+                    ),
                   ),
                 ),
               ),
@@ -3875,7 +3883,10 @@ class IdeCommitHover extends StatelessWidget {
     final colors = themeColors;
     final foreground = colors['editorHoverWidget.foreground'];
     final border = colors['editorHoverWidget.border'];
-    final text = TextStyle(fontSize: 13, color: foreground);
+    final text = TextStyle(
+      fontSize: CodeFont.explorerFontSize,
+      color: foreground,
+    );
     if (commit.id == ideIncomingChangesId ||
         commit.id == ideOutgoingChangesId) {
       return Text(_subject(commit, context.l10n), style: text);
@@ -4213,7 +4224,10 @@ class _RepositoryBranch extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: color),
+              style: TextStyle(
+                fontSize: CodeFont.explorerFontSize - 1,
+                color: color,
+              ),
             ),
           ),
         ],

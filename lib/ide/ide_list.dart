@@ -22,6 +22,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/code_font.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import '../workspace/islands.dart';
 import 'ide_hover.dart';
@@ -385,62 +386,71 @@ class IdeResourceLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     // `.strikethrough`: the name and the description are struck through.
     final strike = strikeThrough ? TextDecoration.lineThrough : null;
-    return Row(
-      children: [
-        Expanded(
-          child: Text.rich(
-            TextSpan(
-              children: [
+    return ListenableBuilder(
+      // The label follows the file explorer's rows' size (see [CodeFont]).
+      listenable: Listenable.merge([
+        CodeFont.explorerSize,
+        CodeFont.chatFontSize,
+      ]),
+      builder: (context, _) {
+        final size = CodeFont.explorerFontSize;
+        return Row(
+          children: [
+            Expanded(
+              child: Text.rich(
                 TextSpan(
-                  text: name,
-                  style: TextStyle(
-                    color: nameColor ?? IdeListColors.foreground,
-                    decoration: strike,
-                    decorationColor: nameColor ?? IdeListColors.foreground,
-                  ),
-                ),
-                if (description case final description?
-                    when description.isNotEmpty) ...[
-                  // The gap is not struck through.
-                  const TextSpan(text: '  '),
-                  TextSpan(
-                    text: description,
-                    style: TextStyle(
-                      fontSize: 13 * .9,
-                      color: IdeListColors.description,
-                      decoration: strike,
-                      decorationColor: IdeListColors.description,
+                  children: [
+                    TextSpan(
+                      text: name,
+                      style: TextStyle(
+                        color: nameColor ?? IdeListColors.foreground,
+                        decoration: strike,
+                        decorationColor: nameColor ?? IdeListColors.foreground,
+                      ),
                     ),
-                  ),
-                ],
-              ],
+                    if (description case final description?
+                        when description.isNotEmpty) ...[
+                      // The gap is not struck through.
+                      const TextSpan(text: '  '),
+                      TextSpan(
+                        text: description,
+                        style: TextStyle(
+                          fontSize: size * .9,
+                          color: IdeListColors.description,
+                          decoration: strike,
+                          decorationColor: IdeListColors.description,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: size),
+              ),
             ),
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13),
-          ),
-        ),
-        ...actions,
-        if (letter case final letter?)
-          Padding(
-            padding: const EdgeInsets.only(left: 5),
-            child: SizedBox(
-              width: 14,
-              child: Text(
-                letter,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13 * .9,
-                  fontWeight: FontWeight.w600,
-                  color: (letterColor ?? IdeListColors.foreground).withValues(
-                    alpha: .75,
+            ...actions,
+            if (letter case final letter?)
+              Padding(
+                padding: const EdgeInsets.only(left: 5),
+                child: SizedBox(
+                  width: 14,
+                  child: Text(
+                    letter,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: size * .9,
+                      fontWeight: FontWeight.w600,
+                      color: (letterColor ?? IdeListColors.foreground)
+                          .withValues(alpha: .75),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-      ],
+          ],
+        );
+      },
     );
   }
 }
