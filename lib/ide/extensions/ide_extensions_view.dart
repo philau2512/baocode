@@ -131,7 +131,6 @@ class IdeExtensionsView extends StatefulWidget {
     required this.session,
     this.recommended = const {},
     this.onInstalled,
-    this.beforeUninstall,
     this.onError,
     this.background,
   });
@@ -146,10 +145,6 @@ class IdeExtensionsView extends StatefulWidget {
 
   /// An extension installed: its server can start now.
   final ValueChanged<String>? onInstalled;
-
-  /// Asked before [extension] is uninstalled: a running server holds its
-  /// files open, which Windows does not delete.
-  final Future<void> Function(String id)? beforeUninstall;
   final ValueChanged<String>? onError;
 
   @override
@@ -207,7 +202,6 @@ class _IdeExtensionsViewState extends State<IdeExtensionsView> {
   Future<void> _uninstall(IdeExtension extension) async {
     final l10n = context.l10n;
     try {
-      await widget.beforeUninstall?.call(extension.id);
       await _session.uninstall(extension);
     } catch (error) {
       widget.onError?.call(l10n.extUninstallError(extension.id, '$error'));

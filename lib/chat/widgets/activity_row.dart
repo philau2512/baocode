@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../base/step_clock.dart';
-import '../../icons/brand_logos.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/app_theme.dart';
 import '../chat_models.dart';
@@ -19,12 +18,9 @@ import '../selection/chat_selection.dart';
 /// muses instead, a passing phrase at a time: mostly on the step just done,
 /// if [cue] says what that was, else on anything.
 class ActivityRow extends StatelessWidget {
-  static const _geminiColorLogo = 'assets/model_icons/gemini-color.webp';
-
   const ActivityRow({
     super.key,
     required this.label,
-    this.brand,
     this.whimsical = false,
     this.visible = true,
     this.cue,
@@ -32,9 +28,6 @@ class ActivityRow extends StatelessWidget {
   });
 
   final String label;
-
-  /// A colored provider logo in place of the generic thinking spark.
-  final String? brand;
   final bool whimsical;
 
   /// Whether it shows: it opens and fades in, or folds and fades out.
@@ -112,9 +105,7 @@ class ActivityRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: _Reveal(visible: visible, child: _row(context.l10n)),
-    );
+    return _Reveal(visible: visible, child: _row(context.l10n));
   }
 
   Widget _row(AppLocalizations l10n) {
@@ -126,21 +117,7 @@ class ActivityRow extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            ChatUnselectable(
-              child: switch (brand) {
-                'gemini' => Image.asset(
-                  _geminiColorLogo,
-                  width: 15,
-                  height: 15,
-                ),
-                final brand? => BrandLogo(
-                  brand,
-                  size: 15,
-                  color: _brandColor(brand),
-                ),
-                null => const ThinkingSpark(size: 15),
-              },
-            ),
+            const ChatUnselectable(child: ThinkingSpark(size: 15)),
             const SizedBox(width: 6),
             Flexible(
               child: _Musing(
@@ -161,11 +138,6 @@ class ActivityRow extends StatelessWidget {
       ),
     );
   }
-
-  static Color _brandColor(String brand) => switch (brand) {
-    'gemini' => const Color(0xff8e75f5),
-    _ => AppColors.textMuted,
-  };
 }
 
 /// [child] opening and fading in while [visible], folding and fading out
@@ -284,8 +256,8 @@ class _MusingState extends State<_Musing> {
   static const _blink = 500;
   static const _rest = _blink * 3 ~/ 2;
 
-  /// A dot every second (1 Hz), three to a round.
-  static const _dotStep = 1000;
+  /// A dot every step, three to a round, faded out at its end.
+  static const _dotStep = 400;
   static const _dotFade = 140;
   static const _round = _dotStep * 4;
   static const _rounds = 2;
@@ -311,7 +283,9 @@ class _MusingState extends State<_Musing> {
   List<int> _typed = const [];
   bool _still = false;
 
-  // A step each frame of the clock, but redrawing ONLY when visible text/dots change.
+  // A step each of the shared clock's frames, not every vsync: on a 170Hz
+  // screen that would draw the window 170 times a second, all the while
+  // the agent works.
   final StepClock _clock = StepClock(StepClock.frame);
 
   /// The clock's time when the phrase began.
@@ -481,6 +455,8 @@ class _MusingState extends State<_Musing> {
   /// The caret after the last letter typed, gliding on from the one before.
   double _caretX(double t) {
     if (_carets.isEmpty) return 0;
+    // Laid out for the phrase before until the next frame builds: none come
+    // while the window is hidden, though the clock goes on.
     if (_carets.length != _typed.length + 1) return _carets.last;
     final last = _typed.lastIndexWhere((at) => at <= t);
     return last < 0
@@ -492,23 +468,29 @@ class _MusingState extends State<_Musing> {
                   );
   }
 
-  /// Caret blinking at its rest, without intermediate frames.
+  /// Fading in at the start, then steady while it types, then blinking at
+  /// its rest, on for half of each blink, its edges soft.
   double _caretOpacity(double t) {
     final resting = t - (_dotsAt - _rest);
     final blink = resting % _blink;
-    return resting < 0 ? 1.0 : (blink < _blink / 2 ? 1.0 : 0.0);
+    return _unit(t / 80) *
+        (resting < 0
+            ? 1
+            : blink < _blink / 2
+            ? _unit((_blink / 2 - blink) / 60)
+            : _unit((blink - (_blink - 60)) / 60));
   }
 
-  /// What shows [t] ms in: quantizing opacities coarsely (0 or 1 at 0.5 threshold)
-  /// and caret position in full pixels. A frame that shows the same as the
+  /// What shows [t] ms in, as finely as the eye tells: opacities in 64ths,
+  /// the caret's place in half pixels. A frame that shows the same as the
   /// last is not drawn.
   List<int> _lookAt(double t) {
-    int seen(double opacity) => opacity > 0.5 ? 1 : 0;
+    int seen(double opacity) => (opacity * 64).round();
     final fade = _fadeAt(t);
     return [
       for (var i = 0; i < _phrase.length; i++) seen(fade * _letterAt(i, t)),
       for (var k = 0; k < _dots.length; k++) seen(fade * _dotAt(k, t)),
-      if (_caretShown(t)) ...[(_caretX(t)).round(), seen(_caretOpacity(t))],
+      if (_caretShown(t)) ...[(_caretX(t) * 2).round(), seen(_caretOpacity(t))],
     ];
   }
 

@@ -182,19 +182,15 @@ class ChatItemView extends StatelessWidget {
       ),
       LiveStatusItem(
         :final label,
-        :final brand,
         :final whimsical,
         :final visible,
         :final cue,
       ) =>
-        RepaintBoundary(
-          child: ActivityRow(
-            label: label,
-            brand: brand,
-            whimsical: whimsical,
-            visible: visible,
-            cue: cue,
-          ),
+        ActivityRow(
+          label: label,
+          whimsical: whimsical,
+          visible: visible,
+          cue: cue,
         ),
     };
   }

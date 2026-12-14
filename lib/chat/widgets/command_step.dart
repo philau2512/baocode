@@ -6,7 +6,6 @@ import '../../sidebar/sidebar_menu.dart';
 import '../../theme/app_theme.dart';
 import '../chat_models.dart';
 import '../floating/floating_placement.dart';
-import 'command_presentation.dart';
 import 'hover_builder.dart';
 import 'shell_highlight.dart';
 import 'step_header.dart';
@@ -45,18 +44,12 @@ class CommandStep extends StatelessWidget {
   /// Anything to open to: the command may still be on its way.
   bool get _opens => command.trim().isNotEmpty || output.trim().isNotEmpty;
 
-  /// What the header says it is: its description, or its command text.
-  static String title(String command, String? description) {
-    final text = description?.trim();
-    if (text != null && text.isNotEmpty) return text;
-    final lines = command
-        .split('\n')
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .toList();
-    if (lines.isEmpty) return command.trim();
-    return lines.join(' ');
-  }
+  /// What the header says it is: its description, or its first line.
+  static String title(String command, String? description) =>
+      switch (description?.trim()) {
+        final text? when text.isNotEmpty => text,
+        _ => command.trim().split('\n').first,
+      };
 
   /// In [l10n]'s language (English when null).
   static String verb(
@@ -76,7 +69,6 @@ class CommandStep extends StatelessWidget {
   Widget build(BuildContext context) {
     // Rendered once opened: most steps stay closed.
     final printed = expanded ? terminalOutput(output) : null;
-    final presentation = commandPresentation(command);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -84,7 +76,6 @@ class CommandStep extends StatelessWidget {
           verb: verb(status, background: background, l10n: context.l10n),
           object: title(command, description),
           detail: background ? context.l10n.commandInBackground : null,
-          icon: Icon(presentation.icon, size: 15, color: presentation.color),
           running: _running,
           expanded: expanded,
           onToggle: _opens ? onToggle : null,
@@ -93,7 +84,6 @@ class CommandStep extends StatelessWidget {
           StepBody(
             followEnd: _running,
             scrollbar: true,
-            maxHeight: 320,
             // Clear of the menu button.
             padding: const EdgeInsets.fromLTRB(12, 10, 36, 10),
             overlay: _CommandMenu(
@@ -117,12 +107,7 @@ class CommandStep extends StatelessWidget {
                   style: stepMono,
                 ),
                 if (printed != null && printed.text.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    height: 1,
-                    color: AppColors.partBorder,
-                  ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   if (printed.styled)
                     Text.rich(printed.span, style: stepMono)
                   else

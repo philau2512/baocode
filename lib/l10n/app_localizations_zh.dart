@@ -6022,26 +6022,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '例如 .git, node_modules, *.log';
 
   @override
-  String get explorerLineCountSetting => '资源管理器行数显示';
-
-  @override
-  String get explorerLineCountSettingDescription => '在资源管理器文件旁显示紧凑的代码行数徽章。';
-
-  @override
-  String get explorerLineCountMinLinesSetting => '显示行数阈值';
-
-  @override
-  String get explorerLineCountMinLinesSettingDescription =>
-      '仅对行数大于或等于该数值的文件显示徽章（0 表示全部显示）。';
-
-  @override
-  String get explorerLineCountMaxFileSizeSetting => '最大文件大小 (MB)';
-
-  @override
-  String get explorerLineCountMaxFileSizeSettingDescription =>
-      '超过此大小的文件将跳过统计行数以保持性能。';
-
-  @override
   String get explorerCompactFoldersSetting => '折叠单子文件夹';
 
   @override
@@ -8159,54 +8139,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get appearanceSettingsUiFont => '界面字体';
-
-  @override
-  String get appearanceSettingsUiFontDescription =>
-      '界面与对话正文使用的字体。默认为系统字体，也可以选择本机已安装的预设字体。';
-
-  @override
-  String get appearanceSettingsUiFontDefault => '默认';
-
-  @override
-  String appearanceSettingsUiFontLabel(String font) {
-    return '界面字体：$font';
-  }
-
-  @override
-  String get appearanceSettingsChatFontSize => '对话字号';
-
-  @override
-  String get appearanceSettingsChatFontSizeDescription =>
-      '对话消息与回复正文的字号，随界面大小等比缩放。';
-
-  @override
-  String appearanceSettingsChatFontSizeLabel(String size) {
-    return '对话字号：$size';
-  }
-
-  @override
-  String get appearanceSettingsExplorerSize => '文件资源管理器字号';
-
-  @override
-  String get appearanceSettingsExplorerSizeDescription =>
-      '文件资源管理器中文件与文件夹名称的字号。默认跟随对话字号，也可单独设定。';
-
-  @override
-  String get appearanceSettingsExplorerSizeFollow => '跟随对话字号';
-
-  @override
-  String get appearanceSettingsExplorerSizeCustom => '自定义';
-
-  @override
-  String get appearanceSettingsExplorerSizeValue => '自定义字号';
-
-  @override
-  String appearanceSettingsExplorerSizeLabel(String size) {
-    return '文件资源管理器字号：$size';
-  }
-
-  @override
   String get appearanceSettingsTerminalSize => '终端字号';
 
   @override
@@ -8863,13 +8795,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get extsCapabilityFull => '完全支持';
 
   @override
-  String get extsCapabilityFullDetail => '它的颜色主题、文件图标主题、语言语法和文件关联都能使用。';
+  String get extsCapabilityFullDetail => '它的颜色主题或文件图标主题都能使用。';
 
   @override
   String get extsCapabilityPartial => '部分支持';
 
   @override
-  String get extsCapabilityPartialDetail => '主题、语法和语言可以使用；其余部分在 BaoCode 中不起作用。';
+  String get extsCapabilityPartialDetail => '主题可以使用；其余部分在 BaoCode 中不起作用。';
 
   @override
   String extsEngineIncompatible(String current, String requested) {
@@ -9079,7 +9011,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get extsCapabilityUnsupportedDetail =>
-      '它没有颜色主题、文件图标主题或语言语法：BaoCode 只使用扩展中的主题和语言语法。';
+      '它没有颜色主题或文件图标主题：BaoCode 只使用扩展中的主题。';
 
   @override
   String get extsFindingCode => '它的代码不会运行。';
@@ -9097,10 +9029,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get extsTabLanguageServers => '语言服务器';
-
-  @override
-  String get extsNoLanguageServer =>
-      'BaoCode 的语言服务器目录中暂无这些语言的服务：扩展的语法高亮仍会生效，但其代码不会运行。';
 
   @override
   String get sidebarAllHosts => '全部';
@@ -9749,19 +9677,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get generalSettingsComposerSendCmdEnter => '⌘Enter';
-
-  @override
-  String get generalSettingsScmViewStyle => '源代码管理视图';
-
-  @override
-  String get generalSettingsScmViewStyleDescription =>
-      '选择源代码管理视图默认以哪种布局打开：Git 日志（JetBrains）或 Changes 与 Graph 面板（VS Code）。';
-
-  @override
-  String get generalSettingsScmViewJetbrains => 'JetBrains';
-
-  @override
-  String get generalSettingsScmViewVscode => 'VS Code';
 
   @override
   String get generalSettingsComposerPolish => '提示词增强按钮';

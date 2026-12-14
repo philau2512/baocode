@@ -15,7 +15,6 @@ import '../../../workspace/editor_launcher.dart';
 import '../../../workspace/islands.dart';
 import '../../ide_modern_ui.dart';
 import '../../lsp_ui/problems_panel.dart';
-import '../../services/chat.dart';
 import '../../services/debug_view.dart';
 import '../../services/editors.dart';
 import '../../services/explorer.dart';
@@ -103,12 +102,6 @@ class PanelPart extends StatelessWidget {
                   problemsList: services.get<ProblemsService>().list,
                   referencesList: references.list,
                   textOf: _textOf,
-                  onAsk: services.get<ChatService>().canAsk
-                      ? services.get<ChatService>().ask
-                      : null,
-                  onRefreshProblems: () => unawaited(
-                    services.get<ProblemsService>().rescan(readText: _textOf),
-                  ),
                   terminal: switch (terminalView.terminals) {
                     final terminals? => TerminalPanel(
                       terminals: terminals,
@@ -179,11 +172,6 @@ class PanelPart extends StatelessWidget {
     }
   }
 
-  Future<String?> _textOf(String path) async {
-    try {
-      return await options.workspace.readDocumentText(path);
-    } catch (_) {
-      return null;
-    }
-  }
+  Future<String?> _textOf(String path) =>
+      options.workspace.readDocumentText(path);
 }

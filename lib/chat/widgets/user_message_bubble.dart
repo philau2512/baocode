@@ -9,7 +9,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/app_theme.dart';
-import '../../theme/code_font.dart';
 import '../chat_find.dart';
 import '../chat_models.dart';
 import '../composer/composer_embeds.dart';
@@ -92,11 +91,11 @@ typedef UserMessageFrame = ({Rect rect, double radius, double tail});
 /// Lines shown of a collapsed message. Messages up to one line longer show
 /// in full: hiding a single line is not worth it.
 const _collapsedLines = 3;
-double get _lineHeight => CodeFont.chatFontSize.value * 1.5;
+const _lineHeight = 13.5 * 1.5;
 
 TextStyle get _messageStyle => TextStyle(
   color: AppColors.textPrimary,
-  fontSize: CodeFont.chatFontSize.value,
+  fontSize: 13.5,
   height: 1.5,
   // Centers glyphs in the line box, which the inline tags center on.
   leadingDistribution: TextLeadingDistribution.even,

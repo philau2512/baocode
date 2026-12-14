@@ -21,12 +21,6 @@ abstract interface class LanguageFeatures implements Listenable {
   /// All documents with diagnostics, for the problems panel.
   Map<String, List<LspDiagnostic>> get allDiagnostics;
 
-  /// Rescans files currently holding diagnostics by re-reading their text
-  /// from disk and re-validating them with language servers.
-  Future<void> rescanDiagnostics({
-    required Future<String?> Function(String path) readText,
-  });
-
   /// Whether some running server attached to [path] can answer [request].
   bool supports(String path, LanguageRequest request);
 
@@ -135,11 +129,6 @@ abstract interface class LanguageFeatures implements Listenable {
 
   /// Installs the package a missing server needs, then starts it.
   Future<void> install(String serverId, {String? path});
-
-  /// Stops the servers named [serverId], and waits for them: a server about
-  /// to be uninstalled holds its files open while its process runs (Windows
-  /// does not delete those).
-  Future<void> stop(String serverId);
 }
 
 /// Read-only documents addressed by editor resource identity rather than file

@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:path/path.dart' as p;
-
 import '../../chat/chat_models.dart';
 import '../../chat/compaction_text.dart';
 import '../../l10n/l10n.dart';
@@ -28,18 +26,12 @@ class ClaudeTranslator {
     required this.emit,
     required this.nextSeq,
     this.goalSaid,
-    this.root,
     this.ownModel,
   });
 
   final void Function(KernelEvent event) emit;
   final int Function() nextSeq;
 
-  /// The root directory of the project/workspace, if known.
-  final String? root;
-
-  /// The current working directory of the CLI process, tracked from messages.
-  String? _cwd;
   /// A subagent's model, as its upstream answered it (a bare id), as the
   /// session's upstream's [modelRef] where that upstream has it: another
   /// upstream of a model of that id is not the one it ran on.
@@ -614,9 +606,6 @@ class ClaudeTranslator {
   }
 
   void translate(Map<String, Object?> message) {
-    if (_extractCwd(message) case final cwd?) {
-      _cwd = cwd;
-    }
     final given = message['parent_tool_use_id'] as String?;
     if (_followed.contains(given) &&
         (message['type'] == 'assistant' || message['type'] == 'user')) {
@@ -647,15 +636,6 @@ class ClaudeTranslator {
           _goalRecords.add(message);
         }
     }
-  }
-
-  static String? _extractCwd(Map<String, Object?> message) {
-    if (message['cwd'] is String) return message['cwd'] as String;
-    if (message['attachment'] is Map) {
-      final att = message['attachment'] as Map;
-      if (att['cwd'] is String) return att['cwd'] as String;
-    }
-    return null;
   }
 
   // --- Turn times, replaying ------------------------------------------------------
@@ -1766,7 +1746,10 @@ class ClaudeTranslator {
         kind: ToolKind.read,
         target: base(path('file_path')),
         path: path('file_path'),
-        detail: _readLines(input, output),
+        detail: switch ((input['offset'], input['limit'])) {
+          (final int offset, final int limit) => 'L$offset-${offset + limit}',
+          _ => null,
+        },
         status: status,
         output: outcome == _Outcome.done ? null : output,
         // An image file, as the agent saw it.
@@ -2357,7 +2340,7 @@ class ClaudeTranslator {
           );
         }
       case 'Grep' || 'Glob' when outcome == _Outcome.done:
-        final matches = _matches(tool, structured, text);
+        final matches = _matches(tool.name, structured, text);
         final item = _toolItem(tool, outcome) as ToolCallItem;
         _put(
           id,
@@ -3933,26 +3916,6 @@ class ClaudeTranslator {
     return text.length > 2000 ? '${text.substring(0, 2000)}…' : text;
   }
 
-  /// The lines a Read showed, as its row says them (`L10-16`): the lines it
-  /// asked for (`offset`, then `limit` of them), else the ones the agent
-  /// said it showed (agy reads a slice, its result starting `Showing lines
-  /// 301-379 of 379`).
-  static String? _readLines(Map<String, Object?> input, String? output) {
-    if (input['offset'] case final int offset when offset > 0) {
-      return switch (input['limit']) {
-        final int limit when limit > 1 => 'L$offset-${offset + limit - 1}',
-        _ => 'L$offset',
-      };
-    }
-    final match = RegExp(
-      r'^Showing lines (\d+)-(\d+) of \d+',
-    ).firstMatch(output ?? '');
-    if (match == null) return null;
-    final start = int.parse(match[1]!);
-    final end = int.parse(match[2]!);
-    return end > start ? 'L$start-$end' : 'L$start';
-  }
-
   /// A web search's output shortened as [_short], but its `Links: [...]`
   /// line kept whole however long: the sites' icons are read from it, and
   /// fifteen results with redirect URLs run past 2000 characters.
@@ -3974,117 +3937,23 @@ class ClaudeTranslator {
     return '…${text.substring(text.length - max)}';
   }
 
-  List<String> _matches(
-    _Tool tool,
+  static List<String> _matches(
+    String tool,
     Map<String, Object?>? result,
     String text,
   ) {
-    final rawSearchPath = _string(tool.input['path']);
-    final searchPath = _resolveSearchPath(rawSearchPath);
-    String prefix(String entry) {
-      if (searchPath == null ||
-          searchPath.isEmpty ||
-          searchPath == '.' ||
-          searchPath == './') {
-        return entry;
-      }
-      final colon = entry.lastIndexOf(':');
-      final hasLine =
-          colon > 0 && int.tryParse(entry.substring(colon + 1)) != null;
-      final isDrive = colon == 1 && RegExp(r'^[a-zA-Z]:').hasMatch(entry);
-      final path = hasLine && !isDrive ? entry.substring(0, colon) : entry;
-      final suffix = hasLine && !isDrive ? entry.substring(colon) : '';
-
-      if (p.isAbsolute(path)) {
-        if (root != null) {
-          final normRoot = p.normalize(root!);
-          final normPath = p.normalize(path);
-          if (p.isWithin(normRoot, normPath)) {
-            return '${p.relative(normPath, from: normRoot)}$suffix';
-          }
-        }
-        return entry;
-      }
-      final normPath = path.replaceAll(r'\', '/');
-      final normPrefix =
-          searchPath.replaceAll(r'\', '/').replaceAll(RegExp(r'/+$'), '');
-      if (normPath == normPrefix || normPath.startsWith('$normPrefix/')) {
-        return '${p.normalize(path)}$suffix';
-      }
-      return '${p.normalize(p.join(searchPath, path))}$suffix';
-    }
-
-    if (tool.name == 'Glob') {
+    if (tool == 'Glob') {
       final names = _list(result?['filenames']).whereType<String>();
-      if (names.isNotEmpty) return names.map(prefix).toList();
+      if (names.isNotEmpty) return names.toList();
     }
-    String cleanGrepLine(String rawLine) {
-      final line = rawLine.trim();
-      final fileLineMatch =
-          RegExp(r'^((?:[a-zA-Z]:)?[^:\r\n]+):(\d+):').firstMatch(line);
-      if (fileLineMatch != null) {
-        return '${fileLineMatch[1]}:${fileLineMatch[2]}';
-      }
-      final singleFileMatch = RegExp(r'^\s*(\d+):').firstMatch(line);
-      if (singleFileMatch != null && searchPath != null) {
-        return '$searchPath:${singleFileMatch[1]}';
-      }
-      final colonMatch =
-          RegExp(r'^((?:[a-zA-Z]:)?[^:\r\n]+)').firstMatch(line);
-      return colonMatch != null ? colonMatch[1]! : line;
-    }
-
     return [
       for (final line in const LineSplitter().convert(text))
         if (line.trim().isNotEmpty &&
             !line.startsWith('Found ') &&
             !line.startsWith('No files found') &&
             !line.startsWith('No matches'))
-          prefix(cleanGrepLine(line)),
+          line.split(':').take(2).join(':'),
     ];
-  }
-
-  String? _resolveSearchPath(String? raw) {
-    final base = (raw == null || raw.isEmpty || raw == '.' || raw == './')
-        ? null
-        : raw;
-    final projectRoot = root;
-    final currentCwd = _cwd;
-
-    if (base == null) {
-      if (projectRoot != null && currentCwd != null && currentCwd != projectRoot) {
-        final context = p.context;
-        final normRoot = context.normalize(projectRoot);
-        final normCwd = context.normalize(currentCwd);
-        if (context.isWithin(normRoot, normCwd)) {
-          return context.relative(normCwd, from: normRoot);
-        }
-      }
-      return null;
-    }
-
-    final context = p.context;
-    if (context.isAbsolute(base)) {
-      if (projectRoot != null) {
-        final normRoot = context.normalize(projectRoot);
-        final normBase = context.normalize(base);
-        if (normBase == normRoot || context.isWithin(normRoot, normBase)) {
-          return context.relative(normBase, from: normRoot);
-        }
-      }
-      return base;
-    }
-
-    if (projectRoot != null && currentCwd != null && currentCwd != projectRoot) {
-      final normRoot = context.normalize(projectRoot);
-      final normCwd = context.normalize(currentCwd);
-      if (context.isWithin(normRoot, normCwd)) {
-        final relCwd = context.relative(normCwd, from: normRoot);
-        return context.normalize(context.join(relCwd, base));
-      }
-    }
-
-    return base;
   }
 
   static String? _agentReport(Map<String, Object?>? result, String text) {

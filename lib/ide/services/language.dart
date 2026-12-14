@@ -104,19 +104,6 @@ class LanguageService extends ChangeNotifier {
     _symbols?.update(active != null && active.isLocal ? null : active);
   }
 
-  /// Reads [path]'s text: from an open document if available, else from disk.
-  Future<String?> readText(String path) async {
-    final workspace = _workspace;
-    if (workspace == null) return null;
-    for (final doc in workspace.documents) {
-      if (doc.path == path) return doc.text;
-    }
-    try {
-      return await workspace.files.read(path);
-    } catch (_) {
-      return null;
-    }
-  }
   /// The display language can be read: what waited for it is done.
   void localized() {
     if (_localized) return;
@@ -338,13 +325,6 @@ class LanguageService extends ChangeNotifier {
             if (status.serverId.split('#').first == id) status.serverId,
     };
     ids.forEach(languages.retry);
-  }
-
-  /// Stops the open files' servers named [id], and waits for them: one about
-  /// to be uninstalled cannot be deleted while its process runs (Windows
-  /// keeps its files open).
-  Future<void> stopServer(String id) async {
-    await _languages?.stop(id);
   }
 
   /// The servers the open files want and could install, less those not to

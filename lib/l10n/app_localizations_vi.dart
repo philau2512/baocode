@@ -6445,27 +6445,6 @@ class AppLocalizationsVi extends AppLocalizations {
       'ví dụ. .git, node_modules, *.log';
 
   @override
-  String get explorerLineCountSetting => 'Explorer line count';
-
-  @override
-  String get explorerLineCountSettingDescription =>
-      'Display compact line counts on files in the Explorer tree.';
-
-  @override
-  String get explorerLineCountMinLinesSetting => 'Minimum lines to display';
-
-  @override
-  String get explorerLineCountMinLinesSettingDescription =>
-      'Only show line count badges for files with at least this many lines (0 shows for all).';
-
-  @override
-  String get explorerLineCountMaxFileSizeSetting => 'Maximum file size (MB)';
-
-  @override
-  String get explorerLineCountMaxFileSizeSettingDescription =>
-      'Skip line counting for files larger than this to preserve performance.';
-
-  @override
   String get explorerCompactFoldersSetting => 'Thư mục thu gọn';
 
   @override
@@ -8688,54 +8667,6 @@ class AppLocalizationsVi extends AppLocalizations {
   }
 
   @override
-  String get appearanceSettingsUiFont => 'Interface Font';
-
-  @override
-  String get appearanceSettingsUiFontDescription =>
-      'The font the interface and chat text are drawn in. Default uses the system font, or pick a preset installed on this machine.';
-
-  @override
-  String get appearanceSettingsUiFontDefault => 'Default';
-
-  @override
-  String appearanceSettingsUiFontLabel(String font) {
-    return 'Interface font: $font';
-  }
-
-  @override
-  String get appearanceSettingsChatFontSize => 'Chat Font Size';
-
-  @override
-  String get appearanceSettingsChatFontSizeDescription =>
-      'The font size of messages and replies in the conversation, scaled with the interface size.';
-
-  @override
-  String appearanceSettingsChatFontSizeLabel(String size) {
-    return 'Chat font size: $size';
-  }
-
-  @override
-  String get appearanceSettingsExplorerSize => 'Explorer Font Size';
-
-  @override
-  String get appearanceSettingsExplorerSizeDescription =>
-      'The font size of file and folder names in the explorer. By default it follows the chat font size; it can be set on its own.';
-
-  @override
-  String get appearanceSettingsExplorerSizeFollow => 'Follow Chat Font Size';
-
-  @override
-  String get appearanceSettingsExplorerSizeCustom => 'Custom';
-
-  @override
-  String get appearanceSettingsExplorerSizeValue => 'Custom Size';
-
-  @override
-  String appearanceSettingsExplorerSizeLabel(String size) {
-    return 'Explorer font size: $size';
-  }
-
-  @override
   String get appearanceSettingsTerminalSize => 'Cỡ chữ Terminal';
 
   @override
@@ -9672,10 +9603,6 @@ class AppLocalizationsVi extends AppLocalizations {
   String get extsTabLanguageServers => 'Máy chủ ngôn ngữ';
 
   @override
-  String get extsNoLanguageServer =>
-      'No language server in BaoCode\'s catalog serves these languages yet: the extension\'s highlighting applies, its code does not run.';
-
-  @override
   String get sidebarAllHosts => 'Tất cả';
 
   @override
@@ -10347,19 +10274,6 @@ class AppLocalizationsVi extends AppLocalizations {
 
   @override
   String get generalSettingsComposerSendCmdEnter => '⌘Enter';
-
-  @override
-  String get generalSettingsScmViewStyle => 'View Source Control';
-
-  @override
-  String get generalSettingsScmViewStyleDescription =>
-      'Chọn bố cục mà view Source Control mở mặc định: Git log (JetBrains) hay bảng Changes và Graph (VS Code).';
-
-  @override
-  String get generalSettingsScmViewJetbrains => 'JetBrains';
-
-  @override
-  String get generalSettingsScmViewVscode => 'VS Code';
 
   @override
   String get generalSettingsComposerPolish => 'Nút cải thiện prompt';

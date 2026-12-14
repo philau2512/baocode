@@ -10,9 +10,7 @@ import 'package:path/path.dart' as p;
 
 import '../claude/claude_environment.dart';
 import '../claude/claude_unavailable.dart';
-import '../platform/process_tree.dart';
 import 'acp_connection.dart';
-import 'acp_process_transport.dart';
 import 'acp_to_claude.dart';
 import 'agy_context.dart';
 import 'agy_runtime.dart';
@@ -164,21 +162,6 @@ Writing style:
 - Use inline code (backticks) sparingly: only for commands, config keys, or exact identifiers that need to be distinguished, not for every term or full function signatures with parameter lists.
 - Summarize changes by user-visible behavior and outcome, not a file-by-file inventory of internal helpers or private symbols. Attach file links naturally at the end of a point, and mention internal function names only when the user asks for implementation details.
 </formatting>''';
-
-  /// Has the agent name the place it searches, every time. agy runs a search
-  /// command with no path (a bare `rg`) as a background task of its own, and
-  /// that one comes back empty however much the project holds: the agent
-  /// reads it as "no match" and answers from what it was told instead of
-  /// from the code (see `_warm` in agy_runtime_io.dart for the directory its
-  /// spare is started in).
-  static const searching = '''
-<searching>
-Give every search command a target, in full: rg -n "pattern" /absolute/path/of/the/project (or of the file). Never run rg, grep, find or ls with no path, and never assume the shell has been started in the project: a search with no path is run in the background and comes back empty, which reads as "no match" though the code is there.
-
-Prefer the search tool you were given over the shell where there is one.
-
-If a search comes back empty where you expected a match, run it again with the explicit path before concluding the code does not exist.
-</searching>''';
 }
 
 /// Pure-Dart Antigravity ACP session transport: translates between Claude
@@ -450,8 +433,6 @@ class AgyTransportCore {
           _subagentWatches[taskId]?.markStopped();
           _settleSubagentTask(taskId, status: 'stopped');
           _respond(id, {'stopped': true});
-        } else if (_backgroundCommand(taskId) case final command?) {
-          _respond(id, {'stopped': await _stopBackgroundCommand(command)});
         } else {
           _respond(id, {'stopped': false});
         }
@@ -595,10 +576,7 @@ class AgyTransportCore {
       ..begun = DateTime.now()
       ..prompt = connection.request('session/prompt', {
         'sessionId': session,
-        'prompt': _acpPrompt(
-          content,
-          expandSlashCommand: _expandCustomSlashCommand,
-        ),
+        'prompt': _acpPrompt(content),
       });
     return true;
   }
@@ -739,11 +717,7 @@ class AgyTransportCore {
       if (handoff != null) _handedOff += agyTokens(handoff);
       turn.prompt = _connection!.request('session/prompt', {
         'sessionId': session,
-        'prompt': _acpPrompt(
-          content,
-          handoff: handoff,
-          expandSlashCommand: _expandCustomSlashCommand,
-        ),
+        'prompt': _acpPrompt(content, handoff: handoff),
       });
       // Ended by one the user folded in ([_steer]): on in that one.
       while (true) {
@@ -930,26 +904,9 @@ class AgyTransportCore {
   /// with `\n`-separated trailing blocks; for `/compact`, synthetic
   /// `<system-reminder>` notes are dropped so `agy` does not treat them as
   /// compaction instructions or run an unwanted follow-up reply.
-  String? _expandCustomSlashCommand(String name, String args) {
-    final builtins = _commands.isNotEmpty ? _commands : _defaultBuiltinCommands;
-    for (final command in builtins) {
-      final rawName = '${command['name'] ?? ''}'.trim();
-      final normalized = rawName.startsWith('/') ? rawName.substring(1) : rawName;
-      if (normalized == name) return null;
-    }
-    final brief = _toldBrief ??= _brief(prepareAutoMemory: false);
-    for (final command in brief.commands) {
-      if (command.name.trim() == name) {
-        return command.expand(args);
-      }
-    }
-    return null;
-  }
-
   static List<Map<String, Object?>> _acpPrompt(
     List<Map<String, Object?>> content, {
     String? handoff,
-    String? Function(String name, String args)? expandSlashCommand,
   }) {
     final slash = _slashCommandIn(content);
     if (slash == null) {
@@ -959,11 +916,8 @@ class AgyTransportCore {
       ];
     }
 
-    final expanded = expandSlashCommand?.call(slash.name, slash.args);
-    final commandText =
-        (expanded != null && expanded.trim().isNotEmpty) ? expanded : slash.text;
     final out = <Map<String, Object?>>[
-      {'type': 'text', 'text': commandText},
+      {'type': 'text', 'text': slash.text},
     ];
     void appendText(String text) {
       if (text.isEmpty) return;
@@ -1263,14 +1217,6 @@ class AgyTransportCore {
   /// Running background shell commands (`run_command`) whose `task_started`
   /// has been emitted to drive ActivityStrip. Keyed by Claude `tool_use_id`.
   final Map<String, _BgCommandTask> _bgCommands = {};
-
-  /// The background commands the user stopped, by the tool call that
-  /// started them: agy's reports of them after are not new tasks.
-  final Set<String> _stoppedCommands = {};
-
-  /// The pid of the `agy` process this session speaks to, where it is one
-  /// of this machine's: the commands it runs in the background run in it.
-  int? _agyPid;
 
   /// Reverse map from Antigravity background task id (`<conv>/task-N`) to the
   /// Claude `tool_use_id` of the originating `run_command` call.
@@ -1831,21 +1777,14 @@ class AgyTransportCore {
 
   void _ensureBgCommandPolling() {
     final hasRunningBash = _calls.values.any(
-      (c) =>
-          c.told &&
-          !c.done &&
-          c.parentToolUseId == null &&
-          c.name == 'Bash' &&
-          !_stoppedCommands.contains(c.claudeId),
+      (c) => c.told && !c.done && c.parentToolUseId == null && c.name == 'Bash',
     );
-    // Nothing to watch without agy, whose commands a stopped session's
-    // carried on: what it left running ends with it.
-    if (!hasRunningBash || _connection == null || _closed) {
+    if (!hasRunningBash && _bgCommands.isEmpty) {
       _bgPollTimer?.cancel();
       _bgPollTimer = null;
       return;
     }
-    if (_bgPollTimer != null) return;
+    if (_bgPollTimer != null || _closed) return;
     _bgPollTimer = Timer.periodic(bgTaskPollInterval, (_) {
       _syncBackgroundCommands();
     });
@@ -1859,11 +1798,7 @@ class AgyTransportCore {
     }
     final runningBash = [
       for (final c in _calls.values)
-        if (c.told &&
-            !c.done &&
-            c.parentToolUseId == null &&
-            c.name == 'Bash' &&
-            !_stoppedCommands.contains(c.claudeId))
+        if (c.told && !c.done && c.parentToolUseId == null && c.name == 'Bash')
           c,
     ];
     if (runningBash.isEmpty) {
@@ -1904,8 +1839,6 @@ class AgyTransportCore {
   }
 
   void _registerBgCommand(_Call call, {String? agyTaskId, String? logPath}) {
-    // Stopped: what agy says of it after is not a task of its own.
-    if (_stoppedCommands.contains(call.claudeId)) return;
     final existing = _bgCommands[call.claudeId];
     if (existing != null) {
       if (agyTaskId != null && existing.agyTaskId == null) {
@@ -1934,10 +1867,6 @@ class AgyTransportCore {
       agyTaskId: agyTaskId,
       outputFile: logPath,
       isDaemon: call.acp.input['IsDaemon'] == true,
-      command: switch (call.input['command']) {
-        final String command when command.trim().isNotEmpty => command,
-        _ => null,
-      },
     );
     _bgCommands[call.claudeId] = bg;
     _noteBackgroundActivity();
@@ -1964,9 +1893,7 @@ class AgyTransportCore {
       'task_type': 'local_bash',
       'description': desc,
       'is_backgrounded': true,
-      // Stoppable: stopping it ends the process that runs it, or (where
-      // that cannot be told) agy's (see [_stopBackgroundCommand]).
-      'stoppable': true,
+      'stoppable': false,
       'output_file': ?logPath,
     });
     _scheduleBgBlockIdleFlush();
@@ -2023,89 +1950,6 @@ class AgyTransportCore {
       _settleSubagentTask(toolUseId, status: status);
     }
   }
-
-  /// The background command agy runs as [taskId]: as we emitted it (agy's
-  /// own `<conversation>/task-N`, or the tool call's id where agy named
-  /// none).
-  _BgCommandTask? _backgroundCommand(String taskId) {
-    if (_agyBgTaskIdToCall[taskId] case final toolUseId?) {
-      return _bgCommands[toolUseId];
-    }
-    for (final command in _bgCommands.values) {
-      if (command.taskId == taskId || command.toolUseId == taskId) {
-        return command;
-      }
-    }
-    return null;
-  }
-
-  /// How long agy has to say a command the user stopped has ended, before
-  /// the turn waiting on it is stopped instead.
-  @visibleForTesting
-  static Duration stopReportedAfter = const Duration(seconds: 60);
-
-  /// Ends what agy runs in the background, as the user asks it to: the
-  /// process running that command alone where it can be told which one that
-  /// is (agy started it, and its command line says so) — another command of
-  /// the session, a daemon started on purpose, is never it. ACP gives no way
-  /// to end one of agy's commands, so where that process cannot be told, the
-  /// session's process would end with every command and subagent it still
-  /// runs: that only where the user runs nothing else of it. The
-  /// conversation stays agy's, resumed on the next prompt.
-  ///
-  /// Whether the command was stopped.
-  Future<bool> _stopBackgroundCommand(_BgCommandTask command) async {
-    // Its reports after this are not a new task.
-    _stoppedCommands.add(command.toolUseId);
-    final besides = <String>[
-      for (final other in _bgCommands.values)
-        if (other.toolUseId != command.toolUseId) ?other.command,
-    ];
-    if (command.command case final line?) {
-      final find =
-          findRunningProcess ??
-          (agyPid, command, besides) =>
-              findProcessRunning(agyPid, command, besides: besides);
-      if ((await find(_agyPid ?? 0, line, besides)) case final pid?) {
-        // As the user asked: it ends, even where a term would be ignored.
-        killProcessTree(pid, ProcessSignal.sigkill);
-        _settleBgCommand(command.toolUseId, status: 'stopped');
-        // agy sees it end and takes the turn on; where it does not, the
-        // turn is stopped — unless that would end work of the user's with
-        // it, which they did not ask to stop.
-        Timer(stopReportedAfter, () {
-          if (_closed || (_calls[command.toolUseId]?.done ?? true)) return;
-          if (_bgCommands.isNotEmpty || _activeSubagentTasks.isNotEmpty) {
-            return;
-          }
-          _interrupt();
-        });
-        return true;
-      }
-    }
-    if (!_backgroundWorkBesides(command)) {
-      _settleAllBgTasks(status: 'stopped');
-      _interrupt();
-      _dropConnection();
-      return true;
-    }
-    // Still running: what ends it alone is not known, and the session's end
-    // would stop what the user keeps running on purpose.
-    _stoppedCommands.remove(command.toolUseId);
-    return false;
-  }
-
-  /// Whether the session runs background work beyond [command]: commands or
-  /// subagents whose end the user did not ask for.
-  bool _backgroundWorkBesides(_BgCommandTask command) =>
-      _bgCommands.keys.any((toolUseId) => toolUseId != command.toolUseId) ||
-      _activeSubagentTasks.isNotEmpty;
-
-  /// Finds the process a command runs in among those agy started: the real
-  /// one, unless a test says which.
-  @visibleForTesting
-  static Future<int?> Function(int agyPid, String command, List<String> besides)?
-  findRunningProcess;
 
   /// Starts (or refreshes) lightweight polling of
   /// `<brainDir>/<convId>/.system_generated/logs/transcript.jsonl` for a
@@ -2434,7 +2278,6 @@ class AgyTransportCore {
     _evictIfNeeded();
     _processBornAt = DateTime.now();
     final transport = await _runtime.start(options.cwd);
-    _agyPid = transport is AcpProcessTransport ? transport.pid : null;
     late final AcpConnection connection;
     connection = _connection = AcpConnection(
       transport,
@@ -2741,7 +2584,6 @@ class AgyTransportCore {
     return [
       options.appendedSystemPrompt ??
           AgyLaunchOptions.defaultAppendedSystemPrompt,
-      AgyLaunchOptions.searching,
       if (options.instructions case final text? when text.isNotEmpty) text,
       ?(_toldBrief = _brief()).text,
       'Notes from BaoCode, the app you run in, come in <system-reminder> '
@@ -2942,8 +2784,6 @@ class AgyTransportCore {
     _pendingNotifications.clear();
     _bgPollTimer?.cancel();
     _bgPollTimer = null;
-    _agyPid = null;
-    _stoppedCommands.clear();
     for (final watch in _subagentWatches.values) {
       watch.markStopped();
     }
@@ -3645,16 +3485,6 @@ class AgyTransportCore {
       });
     }
     final brief = _toldBrief ??= _brief(prepareAutoMemory: false);
-    for (final command in brief.commands) {
-      final name = command.name.trim();
-      if (name.isEmpty || !seen.add(name)) continue;
-      out.add({
-        'name': name,
-        'description': command.description,
-        'builtin': false,
-        'argumentHint': command.argumentHint,
-      });
-    }
     for (final skill in brief.skills) {
       final name = skill.name.trim();
       if (name.isEmpty || !seen.add(name)) continue;
@@ -4061,7 +3891,6 @@ class AgyTransportCore {
           summary: bgSummary,
         );
         _settleBgCommand(call.claudeId, status: status, summary: bgSummary);
-        _stoppedCommands.remove(call.claudeId);
         _ensureBgCommandPolling();
       }
     } else {
@@ -4077,7 +3906,6 @@ class AgyTransportCore {
           status: result.isError ? 'failed' : 'completed',
           summary: bgSummary,
         );
-        _stoppedCommands.remove(call.claudeId);
         _ensureBgCommandPolling();
       }
     }
@@ -4757,7 +4585,6 @@ class _BgCommandTask {
     this.agyTaskId,
     this.outputFile,
     this.isDaemon = false,
-    this.command,
   });
 
   final String taskId;
@@ -4766,9 +4593,6 @@ class _BgCommandTask {
   String? agyTaskId;
   String? outputFile;
   final bool isDaemon;
-
-  /// The command line agy runs, where its call said (`run_command`'s).
-  final String? command;
 }
 
 class _SubagentTaskState {

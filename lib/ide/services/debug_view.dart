@@ -127,11 +127,7 @@ class DebugViewService extends ChangeNotifier {
       debug.host
         ..onOpenDebugView = (() => host.showView(IdeSideView.debug))
         ..onOpenRepl = (() => _layout().panel = IdePanelTab.debugConsole);
-      final onSaved = workspace.onSaved;
-      workspace.onSaved = (path) {
-        onSaved?.call(path);
-        debug.saved(path);
-      };
+      workspace.onSaved = debug.saved;
       _owned = debug;
       _follow();
     });
