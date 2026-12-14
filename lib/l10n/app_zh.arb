@@ -349,6 +349,7 @@
   "cmdZoomReset": "重置缩放",
   "cmdToggleWordWrap": "切换自动换行",
   "menuWordWrap": "自动换行",
+  "codeWrap": "换行",
   "cmdToggleMinimap": "切换缩略图",
   "menuMinimap": "缩略图",
   "cmdTogglePanel": "切换面板可见性",

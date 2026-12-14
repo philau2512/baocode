@@ -20,19 +20,11 @@ import '../style.dart';
 import '../views.dart';
 
 class ActivityBarPart extends StatelessWidget {
-  const ActivityBarPart({
-    super.key,
-    required this.sidebarShowing,
-    required this.sidebarWidth,
-  });
+  const ActivityBarPart({super.key, required this.sidebarShowing});
 
   /// Whether the side bar shows (its view's item is selected): not where
   /// it gave way to the chat.
   final bool sidebarShowing;
-
-  /// The side bar's room across: the icons center over it (Cursor's), so
-  /// they never reach into the editor; 0 when the side bar is hidden.
-  final double sidebarWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -136,28 +128,15 @@ class ActivityBarPart extends StatelessWidget {
           ),
           child: Row(
             children: [
-              // The view icons centered over the side bar's room (Cursor's),
-              // so they never reach across into the editor; hidden, they
-              // gather at the window's left edge. The Settings gear stays at
-              // the bar's right end.
-              SizedBox(
-                width: sidebarWidth > 0 ? sidebarWidth : null,
-                child: Row(
-                  mainAxisSize: sidebarWidth > 0
-                      ? MainAxisSize.max
-                      : MainAxisSize.min,
-                  mainAxisAlignment: sidebarWidth > 0
-                      ? MainAxisAlignment.center
-                      : MainAxisAlignment.start,
-                  children: [
-                    for (final (index, item) in items.indexed) ...[
-                      if (index > 0)
-                        const SizedBox(width: IdeModernUI.activityItemGap),
-                      item,
-                    ],
-                  ],
-                ),
-              ),
+              // The view icons at the bar's left (Kairo's), directly above
+              // the side bar's title, so the two read as one header rather
+              // than a floating row. The Settings gear stays at the right
+              // end.
+              for (final (index, item) in items.indexed) ...[
+                if (index > 0)
+                  const SizedBox(width: IdeModernUI.activityItemGap),
+                item,
+              ],
               const Spacer(),
               if (settings != null)
                 _ActivityItem(

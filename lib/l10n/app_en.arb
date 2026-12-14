@@ -467,6 +467,7 @@
   "cmdZoomReset": "Reset Zoom",
   "cmdToggleWordWrap": "Toggle Word Wrap",
   "menuWordWrap": "Word Wrap",
+  "codeWrap": "Wrap",
   "cmdToggleMinimap": "Toggle Minimap",
   "menuMinimap": "Minimap",
   "cmdTogglePanel": "Toggle Panel Visibility",

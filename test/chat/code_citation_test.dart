@@ -828,7 +828,8 @@ void main() {}
     final wrapMenu = find.text('Word Wrap');
     final long = List.filled(60, 'word').join(' ');
 
-    testWidgets('no word-wrap icon button is shown on code blocks or tables', (
+    testWidgets('a word-wrap icon button is shown on titled code blocks, not '
+        'on plain text or tables', (
       tester,
     ) async {
       await pumpMarkdownInPage(
@@ -838,20 +839,33 @@ void main() {}
         '| a | b |\n| --- | --- |\n| $long | $long |\n',
       );
       await tester.pump();
-      expect(wrapIcon, findsNothing);
-      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-      await mouse.addPointer();
-      addTearDown(mouse.removePointer);
-      for (final target in [
-        find.byType(MarkdownCodeBlock).first,
-        find.byType(MarkdownCodeBlock).last,
-        find.byType(CodeCitationCard),
-        find.byType(Table),
-      ]) {
-        await mouse.moveTo(tester.getTopLeft(target) + const Offset(20, 10));
-        await tester.pump();
-        expect(wrapIcon, findsNothing);
-      }
+      // A titled block (a language, a citation) offers Word Wrap from its
+      // header; plain text (no language) and a table do not.
+      expect(
+        find.descendant(
+          of: find.byType(MarkdownCodeBlock).first,
+          matching: wrapIcon,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(CodeCitationCard),
+          matching: wrapIcon,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(MarkdownCodeBlock).last,
+          matching: wrapIcon,
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: find.byType(Table), matching: wrapIcon),
+        findsNothing,
+      );
     });
 
     testWidgets('a code block offers Word Wrap in its right-click menu, and '
@@ -859,7 +873,7 @@ void main() {}
       await pumpMarkdownInPage(tester, '```sh\necho $long\nshort\n```');
       await tester.pump();
       final card = find.byType(MarkdownCodeBlock);
-      expect(wrapIcon, findsNothing);
+      expect(wrapIcon, findsOneWidget);
       expect(sideways(tester, card).maxScrollExtent, greaterThan(0));
       final height = tester.getSize(card).height;
 
@@ -1113,8 +1127,8 @@ void main() {}
       expect(copied, 'first\n\nlast');
     });
 
-    testWidgets('a table offers Word Wrap in its right-click menu, and fits '
-        'the width', (tester) async {
+    testWidgets('a table fits the width by default, and its menu scrolls it '
+        'sideways', (tester) async {
       await pumpMarkdownInPage(
         tester,
         '| a | b |\n| --- | --- |\n| $long | $long |\n',
@@ -1123,32 +1137,33 @@ void main() {}
       final table = find.byType(Table);
       await hover(tester, table);
       expect(wrapIcon, findsNothing);
-
-      await rightClick(tester, table);
-      expect(wrapMenu, findsOneWidget);
-      expect(find.byIcon(Codicons.menuSelection), findsNothing);
-      await tester.tap(wrapMenu);
-      await tester.pumpAndSettle();
+      // Wrapped to the width there is from the start, not scrolling.
       expect(sideways(tester, find.byType(MarkdownView)).maxScrollExtent, 0);
       expect(
         tester.getSize(table).width,
         lessThanOrEqualTo(tester.getSize(find.byType(MarkdownView)).width),
       );
 
-      // Still offered and checked, to unwrap back to sideways scroll.
+      // Its menu offers Word Wrap, to scroll it sideways instead.
       await rightClick(tester, table);
       expect(wrapMenu, findsOneWidget);
-      expect(find.byIcon(Codicons.menuSelection), findsOneWidget);
       await tester.tap(wrapMenu);
       await tester.pumpAndSettle();
       expect(
         sideways(tester, find.byType(MarkdownView)).maxScrollExtent,
         greaterThan(0),
       );
+
+      // Offered again, to fit it back to the width.
+      await rightClick(tester, table);
+      expect(wrapMenu, findsOneWidget);
+      await tester.tap(wrapMenu);
+      await tester.pumpAndSettle();
+      expect(sideways(tester, find.byType(MarkdownView)).maxScrollExtent, 0);
     });
 
-    testWidgets('a wrapped table with a long unbreakable token keeps all '
-        'columns within the width', (tester) async {
+    testWidgets('a table with a long unbreakable token keeps all columns '
+        'within the width', (tester) async {
       final token = 'a' * 160;
       await pumpMarkdownInPage(
         tester,
@@ -1156,7 +1171,7 @@ void main() {}
       );
       await tester.pump();
       final table = find.byType(Table);
-      await toggleWrap(tester, table);
+      // Wrapped by default: the token breaks, nothing scrolls sideways.
       final viewRect = tester.getRect(find.byType(MarkdownView));
       expect(sideways(tester, find.byType(MarkdownView)).maxScrollExtent, 0);
       expect(tester.getSize(table).width, lessThanOrEqualTo(viewRect.width));
@@ -1166,11 +1181,13 @@ void main() {}
       );
     });
 
-    testWidgets('a table that fits does not offer Word Wrap', (tester) async {
+    testWidgets('a table offers Word Wrap in its menu, wrapped by default', (
+      tester,
+    ) async {
       await pumpMarkdownInPage(tester, '| a | b |\n| --- | --- |\n| 1 | 2 |\n');
       await tester.pump();
       await rightClick(tester, find.byType(Table));
-      expect(wrapMenu, findsNothing);
+      expect(wrapMenu, findsOneWidget);
     });
   });
 }

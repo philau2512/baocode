@@ -364,10 +364,7 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
               // (VS Code's `top`): the side bar, editor and chat below it.
               KeyedSubtree(
                 key: const ValueKey('ide-activity-bar'),
-                child: ActivityBarPart(
-                  sidebarShowing: sidebarVisible,
-                  sidebarWidth: columns.sidebar,
-                ),
+                child: ActivityBarPart(sidebarShowing: sidebarVisible),
               ),
               Expanded(
                 child: Row(

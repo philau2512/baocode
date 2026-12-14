@@ -2194,6 +2194,12 @@ abstract class AppLocalizations {
   /// **'Word Wrap'**
   String get menuWordWrap;
 
+  /// No description provided for @codeWrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrap'**
+  String get codeWrap;
+
   /// No description provided for @cmdToggleMinimap.
   ///
   /// In en, this message translates to:

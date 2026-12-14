@@ -349,6 +349,7 @@
   "cmdZoomReset": "Đặt lại thu phóng",
   "cmdToggleWordWrap": "Chuyển đổi gói từ",
   "menuWordWrap": "Gói từ",
+  "codeWrap": "Gói",
   "cmdToggleMinimap": "Chuyển đổi bản đồ thu nhỏ",
   "menuMinimap": "Bản đồ nhỏ",
   "cmdTogglePanel": "Chuyển đổi chế độ hiển thị của bảng điều khiển",

@@ -1078,6 +1078,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get menuWordWrap => '自动换行';
 
   @override
+  String get codeWrap => '换行';
+
+  @override
   String get cmdToggleMinimap => '切换缩略图';
 
   @override

@@ -1109,6 +1109,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuWordWrap => 'Word Wrap';
 
   @override
+  String get codeWrap => 'Wrap';
+
+  @override
   String get cmdToggleMinimap => 'Toggle Minimap';
 
   @override

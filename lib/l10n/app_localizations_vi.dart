@@ -1130,6 +1130,9 @@ class AppLocalizationsVi extends AppLocalizations {
   String get menuWordWrap => 'Gói từ';
 
   @override
+  String get codeWrap => 'Gói';
+
+  @override
   String get cmdToggleMinimap => 'Chuyển đổi bản đồ thu nhỏ';
 
   @override

@@ -53,9 +53,9 @@ class MarkdownView extends StatefulWidget {
   );
 
   /// Inline code's, its background painted by [InlineCodeText].
-  static TextStyle get codeStyle => AppFonts.uiCodeStyle(
-    CodeFont.chatFontSize.value - 1,
-  ).copyWith(color: AppColors.inlineCode);
+  static TextStyle get codeStyle =>
+      AppFonts.uiCodeStyle(CodeFont.chatFontSize.value - 1)
+          .copyWith(color: AppColors.inlineCode);
 
   /// The block syntaxes of its own, before GFM's: code citations and TeX.
   static const blockSyntaxes = <md.BlockSyntax>[
@@ -812,6 +812,8 @@ Widget? _block(
       return MarkdownCodeBlock(
         code: body,
         language: name == null || name.isEmpty ? null : name,
+        // A markdown block's source, rendered, for its preview toggle.
+        renderMarkdown: (source) => MarkdownView(source),
       );
     case 'blockquote':
       final children = node.children ?? const <md.Node>[];
@@ -877,10 +879,7 @@ final _quoteAlertMarker = RegExp(
   final marker = _quoteAlertMarker.firstMatch(lead.text);
   if (marker == null) return null;
   final rest = lead.text.substring(marker.end);
-  final paragraph = [
-    if (rest.isNotEmpty) md.Text(rest),
-    ...inline.skip(1),
-  ];
+  final paragraph = [if (rest.isNotEmpty) md.Text(rest), ...inline.skip(1)];
   return (
     type: marker[1]!.toLowerCase(),
     blocks: [
@@ -1059,6 +1058,14 @@ class _TableState extends State<_Table> with SidewaysWrap {
   final _table = GlobalKey();
 
   @override
+  void initState() {
+    super.initState();
+    // A table reads best wrapped to the width there is (its cells wrap)
+    // rather than scrolling sideways; the reader can still turn it off.
+    wrapped = true;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final style = widget.style;
     final rows = <(bool, List<md.Element>)>[];
@@ -1083,12 +1090,13 @@ class _TableState extends State<_Table> with SidewaysWrap {
     final wrap = effectiveWrapped;
     final table = Table(
       key: _table,
-      // Wrapped, columns shrink to fit the available width so cells wrap,
-      // capping each column's minimum width so long unbreakable tokens wrap
-      // instead of clipping columns off the right edge.
-      defaultColumnWidth: wrap
-          ? _WrappedColumnWidth(columns)
-          : const IntrinsicColumnWidth(),
+      // Wrapped, the columns share the width in proportion to their longest
+      // cell's text (floored so a short column still fits its words): the
+      // cells wrap to the width there is, rather than one column collapsing
+      // to a word a line while another runs wide as `IntrinsicColumnWidth`
+      // leaves it.
+      defaultColumnWidth: const IntrinsicColumnWidth(),
+      columnWidths: wrap ? _fitColumnWidths(rows, columns) : null,
       // The card draws the edge.
       border: TableBorder.symmetric(inside: line),
       children: [
@@ -1171,22 +1179,30 @@ class _TableState extends State<_Table> with SidewaysWrap {
   }
 }
 
-/// Like [IntrinsicColumnWidth] with `flex: 1`, but caps each column's minimum
-/// width at an equal share of the table's max width so long unbreakable tokens
-/// (URLs, paths) wrap inside their cell instead of overflowing and clipping
-/// columns off the right edge.
-class _WrappedColumnWidth extends IntrinsicColumnWidth {
-  const _WrappedColumnWidth(this.columns) : super(flex: 1);
-
-  final int columns;
-
-  @override
-  double minIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) {
-    final min = super.minIntrinsicWidth(cells, containerWidth);
-    return containerWidth.isFinite
-        ? math.min(min, containerWidth / columns)
-        : min;
-  }
+/// The wrapped table's column widths: each a [FlexColumnWidth] in proportion
+/// to its longest cell's text, floored at a share of the mean so a short
+/// column keeps room for its words while a long one takes the width it needs.
+/// Filling the table's max width exactly, the cells wrap to it rather than one
+/// column collapsing to a word a line as intrinsic widths leave it.
+Map<int, TableColumnWidth> _fitColumnWidths(
+  List<(bool, List<md.Element>)> rows,
+  int columns,
+) {
+  final lengths = [
+    for (var i = 0; i < columns; i++)
+      rows.fold<int>(
+        0,
+        (longest, row) => i < row.$2.length
+            ? math.max(longest, row.$2[i].textContent.length)
+            : longest,
+      ),
+  ];
+  final mean = lengths.reduce((a, b) => a + b) / columns;
+  final floor = math.max(mean * 0.4, 8.0);
+  return {
+    for (final (i, length) in lengths.indexed)
+      i: FlexColumnWidth(math.max(length.toDouble(), floor)),
+  };
 }
 
 TextSpan _inlines(
@@ -1270,11 +1286,7 @@ InlineSpan _inline(md.Node node, TextStyle style, MarkdownOptions options) {
         children: [
           if (options.codeIcon?.call(_unescape(node.textContent))
               case final icon?)
-            _linkIcon(
-              icon,
-              recognizer,
-              const EdgeInsets.only(right: 3),
-            ),
+            _linkIcon(icon, recognizer, const EdgeInsets.only(right: 3)),
           TextSpan(
             text: _unescape(node.textContent),
             recognizer: recognizer,
@@ -1434,13 +1446,14 @@ InlineSpan _linked(InlineSpan span, GestureRecognizer recognizer) =>
         :final horizontalPadding,
       ) =>
         InlineCodeSpan(
-          text: text ??
+          text:
+              text ??
               (children != null && children.every((c) => c is TextSpan)
                   ? children
-                      .whereType<TextSpan>()
-                      .map((t) => t.text)
-                      .join()
-                      .trim()
+                        .whereType<TextSpan>()
+                        .map((t) => t.text)
+                        .join()
+                        .trim()
                   : null),
           style: (style ?? MarkdownView.codeStyle).copyWith(
             color: AppColors.accent,
@@ -1449,13 +1462,14 @@ InlineSpan _linked(InlineSpan span, GestureRecognizer recognizer) =>
           horizontalPadding: horizontalPadding,
           recognizer: recognizer,
           mouseCursor: SystemMouseCursors.click,
-          children: text == null &&
+          children:
+              text == null &&
                   children != null &&
                   children.every((c) => c is TextSpan)
               ? null
               : children == null
-                  ? null
-                  : [for (final child in children) _linked(child, recognizer)],
+              ? null
+              : [for (final child in children) _linked(child, recognizer)],
         ),
       // An image or token in a link (`[![alt](src)](href)`).
       WidgetSpan(:final child, :final alignment, :final baseline)
