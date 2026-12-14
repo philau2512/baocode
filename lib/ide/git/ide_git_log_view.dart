@@ -2232,7 +2232,7 @@ class IdeGitLogViewState extends State<IdeGitLogView> {
               itemBuilder: (context, index) {
                 if (index == 0) {
                   return _workingTreeRow(
-                    state.count,
+                    _localChanges(state),
                     selected == ideGitWorkingTreeId,
                     graphWidth: graphWidth,
                     // HEAD right under it: the lane goes on down to it.
@@ -2272,6 +2272,16 @@ class IdeGitLogViewState extends State<IdeGitLogView> {
           },
         ),
       ),
+    );
+  }
+
+  /// The local changes' count: every repository's where the details list
+  /// them all, the shown one's otherwise.
+  int _localChanges(IdeGitState state) {
+    if (!widget.host.listsEveryRepository) return state.count;
+    return widget.host.repositories.fold(
+      0,
+      (sum, repository) => sum + (repository.$2.state?.count ?? 0),
     );
   }
 

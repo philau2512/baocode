@@ -92,6 +92,41 @@ void main() {
     expect(find.text('1 of 2 files checked'), findsOneWidget);
   });
 
+  testWidgets('a folder that is no repository lists the repositories of its '
+      'subfolders, each under its header, those without changes too', (
+    tester,
+  ) async {
+    own = FakeGit(testRoot)..isRepository = false;
+    final app = FakeGit(inRoot('app'))
+      ..status = '## dev\x00 M main.dart\x00?? new.dart\x00';
+    final web = FakeGit(inRoot('web'))..status = '## main\x00';
+    await pumpWorkbench(
+      tester,
+      const {
+        'app/main.dart': '',
+        'app/new.dart': '',
+        'web/index.html': '',
+      },
+      git: own.repository(),
+      repositoryDetection: IdeRepositoryDetection(
+        find: (_) async => [inRoot('app'), inRoot('web')],
+        open: (path) =>
+            path == inRoot('app') ? app.repository() : web.repository(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final workspace = workspaceOf(tester);
+    expect(workspace.git?.service.root, inRoot('app'));
+
+    await chord(tester, LogicalKeyboardKey.keyG, control: true, shift: true);
+    await tester.pumpAndSettle();
+    // Both under their headers, the one without changes too.
+    expect(header(inRoot('app')), findsOneWidget);
+    expect(header(inRoot('web')), findsOneWidget);
+    expect(find.text('new.dart'), findsOneWidget);
+    expect(find.text('main.dart'), findsOneWidget);
+  });
+
   testWidgets('the repository shown: its header folds and unfolds it', (
     tester,
   ) async {

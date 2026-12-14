@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../settings/user_settings.dart';
 import '../explorer_excludes.dart';
+import '../explorer_line_count.dart';
 import '../file_service.dart';
 import '../git/ide_timeline_view.dart';
 import '../ide_explorer.dart';
@@ -66,6 +67,7 @@ class ExplorerService extends ChangeNotifier {
           ? workspace.watchFolder
           : (_) => const Stream.empty(),
     );
+    _applyLineCountSettings();
     final index = _fileIndex = IdeFileIndex(
       workspace.files,
       workspace.root,
@@ -105,7 +107,41 @@ class ExplorerService extends ChangeNotifier {
 
   /// settings.json read again: its exclusions follow it (a pattern added
   /// elsewhere shows at once).
-  void settingsChanged() => _controller?.excludes = _excludes;
+  void settingsChanged() {
+    _controller?.excludes = _excludes;
+    _applyLineCountSettings();
+  }
+
+  void _applyLineCountSettings() {
+    final settings = _settings();
+    if (settings == null) return;
+    final lineCount = _controller?.lineCount;
+    if (lineCount == null) return;
+    var changed = false;
+    final enabled =
+        (settings[IdeExplorerLineCount.settingEnabled] as bool?) ?? true;
+    if (lineCount.enabled != enabled) {
+      lineCount.enabled = enabled;
+      changed = true;
+    }
+    final maxMb = settings[IdeExplorerLineCount.settingMaxFileSize];
+    if (maxMb is num) {
+      final newMax = (maxMb * 1024 * 1024).round();
+      if (lineCount.maxFileSize != newMax) {
+        lineCount.maxFileSize = newMax;
+        changed = true;
+      }
+    }
+    final minLines = settings[IdeExplorerLineCount.settingMinLineDisplay];
+    final newMin = (minLines is num) ? minLines.toInt() : 0;
+    if (lineCount.minLineDisplay != newMin) {
+      lineCount.minLineDisplay = newMin;
+      changed = true;
+    }
+    if (changed) {
+      lineCount.clear();
+    }
+  }
 
   /// Shows the explorer, expands [path]'s folders, selects and focuses it.
   void reveal(String path) {

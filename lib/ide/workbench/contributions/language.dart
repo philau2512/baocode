@@ -49,6 +49,13 @@ class LanguageContribution extends WorkbenchRegistrations {
           run: (_, _) => problems.toggle(),
         ),
         WorkbenchAction(
+          id: 'workbench.actions.view.problems.refresh',
+          category: 'Problems',
+          title: 'Rescan Problems',
+          precondition: hasServers,
+          run: (_, _) => problems.rescan(),
+        ),
+        WorkbenchAction(
           id: 'editor.action.marker.nextInFiles',
           title: 'Go to Next Problem in Files (Error, Warning, Info)',
           precondition: hasServers,

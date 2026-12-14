@@ -24,6 +24,7 @@ import '../platform/local_paths.dart'
     if (dart.library.io) '../platform/local_paths_io.dart'
     as local;
 import '../theme/app_theme.dart' show AppColors;
+import '../theme/code_font.dart' show CodeFont;
 import '../theme/codicons.dart';
 import 'host_paths.dart';
 import 'ide_hover.dart';
@@ -37,6 +38,7 @@ import 'package:bao_editor/monaco/vs/base/common/labels.dart';
 import 'explorer_compact_folders.dart';
 import 'explorer_excludes.dart';
 import 'explorer_history.dart';
+import 'explorer_line_count.dart';
 import 'file_service.dart';
 import 'git/git_model.dart';
 import 'git/git_repository.dart';
@@ -45,6 +47,8 @@ import 'ide_dialog.dart';
 import 'ide_input.dart';
 import 'ide_list.dart';
 import 'ide_menu.dart';
+import 'lsp/language_features.dart';
+import 'lsp_ui/problem_decorations.dart';
 import 'save_copy.dart';
 import 'transfer_progress.dart';
 
@@ -119,6 +123,7 @@ class IdeExplorerController extends ChangeNotifier {
     List<String> roots = const [],
     p.Context? paths,
     IdeExplorerExcludes excludes = IdeExplorerExcludes.none,
+    IdeExplorerLineCount? lineCount,
     bool? compactFolders,
   }) : paths = paths ?? p.context,
        // A private field with a setter, so the parameter cannot be an
@@ -133,6 +138,7 @@ class IdeExplorerController extends ChangeNotifier {
              final IdeHostFiles files => files.watchDirectory,
              _ => watchDirectory,
            } {
+    this.lineCount = lineCount ?? IdeExplorerLineCount(files: files, paths: this.paths);
     if (_compactFoldersOverride == null) {
       ExplorerCompactFolders.on.addListener(_compactFoldersChanged);
     }
@@ -140,6 +146,8 @@ class IdeExplorerController extends ChangeNotifier {
     this.roots = roots;
     _watchExpanded();
   }
+
+  late final IdeExplorerLineCount lineCount;
 
   final IdeFileService files;
   final String root;
@@ -477,6 +485,7 @@ class IdeExplorerController extends ChangeNotifier {
         unawaited(_load(directory, force: true));
       }
     }
+    lineCount.clear();
   }
 
   Future<void> _load(
@@ -489,6 +498,7 @@ class IdeExplorerController extends ChangeNotifier {
       var failed = false;
       try {
         final entries = await files.list(directory);
+        entries.sort(ideCompareFiles);
         _children[directory] = entries;
         _errors.remove(directory);
       } catch (error) {
@@ -706,6 +716,7 @@ class IdeExplorerController extends ChangeNotifier {
       _listSelection.anchor = null;
     }
     _listSelection.values.removeWhere(under);
+    lineCount.invalidate(path);
     _changed();
   }
 
@@ -720,6 +731,7 @@ class IdeExplorerController extends ChangeNotifier {
       unawaited(watch.cancel());
     }
     _watches.clear();
+    lineCount.dispose();
     super.dispose();
   }
 }
@@ -789,6 +801,7 @@ class IdeExplorer extends StatefulWidget {
     this.isBound,
     this.local = true,
     this.repositories = const [],
+    this.languages,
     this.onAddFolder,
     this.onRemoveFolder,
     this.background,
@@ -819,6 +832,9 @@ class IdeExplorer extends StatefulWidget {
 
   /// For the rows' colors and letters.
   final IdeGitRepository? git;
+
+  /// Diagnostics for the rows' colors and badges.
+  final LanguageFeatures? languages;
 
   /// A file or folder was renamed or moved (cut and pasted).
   final void Function(String from, String to)? onMoved;
@@ -896,7 +912,9 @@ class IdeExplorerState extends State<IdeExplorer>
   void initState() {
     super.initState();
     _controller.addListener(_changed);
+    _controller.lineCount.addListener(_changed);
     widget.git?.addListener(_changed);
+    widget.languages?.addListener(_changed);
     for (final repository in widget.repositories) {
       repository.addListener(_changed);
     }
@@ -909,12 +927,18 @@ class IdeExplorerState extends State<IdeExplorer>
   void didUpdateWidget(IdeExplorer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.lineCount.removeListener(_changed);
+      widget.controller.lineCount.addListener(_changed);
       oldWidget.controller.removeListener(_changed);
       widget.controller.addListener(_changed);
     }
     if (oldWidget.git != widget.git) {
       oldWidget.git?.removeListener(_changed);
       widget.git?.addListener(_changed);
+    }
+    if (oldWidget.languages != widget.languages) {
+      oldWidget.languages?.removeListener(_changed);
+      widget.languages?.addListener(_changed);
     }
     if (!listEquals(oldWidget.repositories, widget.repositories)) {
       for (final repository in oldWidget.repositories) {
@@ -934,7 +958,9 @@ class IdeExplorerState extends State<IdeExplorer>
   void dispose() {
     if (_edit != null) _controller.uncompactParent = null;
     _controller.removeListener(_changed);
+    _controller.lineCount.removeListener(_changed);
     widget.git?.removeListener(_changed);
+    widget.languages?.removeListener(_changed);
     for (final repository in widget.repositories) {
       repository.removeListener(_changed);
     }
@@ -2392,10 +2418,26 @@ class IdeExplorerState extends State<IdeExplorer>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    // The rows' text: the explorer's own size, or the chat's.
+    listenable: Listenable.merge([
+      CodeFont.explorerSize,
+      CodeFont.chatFontSize,
+    ]),
+    builder: (context, _) => _tree(context),
+  );
+
+  /// The tree, built anew as the rows' font size changes.
+  Widget _tree(BuildContext context) {
     final rows = _shownRows = _rowsWithEdit();
     final focused = _focusNode.hasFocus;
     final decorations = widget.git?.decorations;
+    final problemDecorations = widget.languages != null
+        ? IdeProblemDecorations(
+            widget.languages!.allDiagnostics,
+            paths: _controller.paths,
+          )
+        : null;
     final repositories = widget.repositories;
     IdeGitDecorations? decorationsOf(String path) {
       if (repositories.isEmpty) return decorations;
@@ -2469,6 +2511,34 @@ class IdeExplorerState extends State<IdeExplorer>
                     onCancel: _cancelEdit,
                   );
                 }
+                final problemDecoration = switch (problemDecorations) {
+                  _ when row.message != null => null,
+                  null => null,
+                  final decorations when row.isDirectory =>
+                    decorations.folder(row.path),
+                  final decorations => decorations.file(row.path),
+                };
+                final gitDecoration = switch (decorationsOf(row.path)) {
+                  _ when row.message != null => null,
+                  null => null,
+                  final decorations when row.isDirectory =>
+                    decorations.folder(row.path),
+                  final decorations => decorations.file(row.path),
+                };
+                final lineDecoration = row.isDirectory || row.message != null
+                    ? null
+                    : _controller.lineCount.decorationFor(row.path);
+                var decoration = problemDecoration;
+                if (decoration != null) {
+                  decoration = decoration.merge(gitDecoration);
+                } else {
+                  decoration = gitDecoration;
+                }
+                if (lineDecoration != null) {
+                  decoration = decoration != null
+                      ? decoration.merge(lineDecoration)
+                      : lineDecoration;
+                }
                 final selectedPath = _controller.selected;
                 final view = _ExplorerRowView(
                   row: row,
@@ -2477,13 +2547,7 @@ class IdeExplorerState extends State<IdeExplorer>
                       selectedPath != null && row.containsPath(selectedPath),
                   focusedPath: selectedPath,
                   focused: focused,
-                  decoration: switch (decorationsOf(row.path)) {
-                    _ when row.message != null => null,
-                    null => null,
-                    final decorations when row.isDirectory =>
-                      decorations.folder(row.path),
-                    final decorations => decorations.file(row.path),
-                  },
+                  decoration: decoration,
                   onTap: (segment) {
                     _focusNode.requestFocus();
                     _click(row, segment: segment);
@@ -2713,7 +2777,7 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
   Widget _buildLabel(Color foreground, Color? color, IdeGitDecoration? deco) {
     final row = widget.row;
     final baseStyle = TextStyle(
-      fontSize: 13,
+      fontSize: CodeFont.explorerFontSize,
       // A workspace folder's, bold as VS Code's roots.
       fontWeight: row.isRoot ? FontWeight.w600 : null,
       color: color ?? foreground,
@@ -2817,7 +2881,7 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: IdeListColors.errorForeground,
-                          fontSize: 12,
+                          fontSize: CodeFont.explorerFontSize - 1,
                         ),
                       ),
                     ),
@@ -2892,25 +2956,22 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
                   const SizedBox(width: 5),
                   Expanded(child: _buildLabel(foreground, color, decoration)),
                   if (letter == '•')
-                    // `bubble`: a dot for a folder with changes inside.
+                    // `bubble`: a dot for a folder with changes or problems inside.
                     Padding(
                       padding: const EdgeInsets.only(left: 5, right: 14),
                       child: Icon(
                         Codicons.circleFilled,
                         size: 14,
-                        color: (color ?? foreground).withValues(alpha: .4),
+                        color: color ?? foreground.withValues(alpha: .4),
                       ),
                     )
                   else if (letter != null)
                     Padding(
                       padding: const EdgeInsets.only(left: 5, right: 16),
-                      child: Text(
-                        letter,
-                        style: TextStyle(
-                          fontSize: 13 * .9,
-                          fontWeight: FontWeight.w600,
-                          color: (color ?? foreground).withValues(alpha: .75),
-                        ),
+                      child: _buildBadge(
+                        letter: letter,
+                        color: color,
+                        foreground: foreground,
                       ),
                     ),
                 ],
@@ -2930,6 +2991,91 @@ class _ExplorerRowViewState extends State<_ExplorerRowView> {
         child: listRow,
       ),
     );
+  }
+
+  Widget _buildBadge({
+    required String letter,
+    required Color? color,
+    required Color foreground,
+  }) {
+    final parts = letter.split(', ');
+    if (parts.length == 1) {
+      final isColored = color != null;
+      return Text(
+        letter,
+        style: TextStyle(
+          fontSize: CodeFont.explorerFontSize * .9,
+          fontWeight: isColored ? FontWeight.w600 : FontWeight.w500,
+          color: isColored
+              ? color.withValues(alpha: .85)
+              : foreground.withValues(alpha: .5),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < parts.length; i++) ...[
+          if (i > 0)
+            Text(
+              ', ',
+              style: TextStyle(
+                fontSize: CodeFont.explorerFontSize * .9,
+                color: foreground.withValues(alpha: .35),
+                fontWeight: FontWeight.normal,
+              ),
+            ),
+          Text(
+            parts[i],
+            style: TextStyle(
+              fontSize: CodeFont.explorerFontSize * .9,
+              color: _badgePartColor(
+                parts[i],
+                i,
+                parts.length,
+                color,
+                foreground,
+              ),
+              fontWeight: _badgePartWeight(
+                parts[i],
+                i,
+                parts.length,
+                color,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Color _badgePartColor(
+    String part,
+    int index,
+    int total,
+    Color? color,
+    Color foreground,
+  ) {
+    final isLineCount = part.endsWith('h') ||
+        part.endsWith('k') ||
+        (color != null && index == total - 1 && int.tryParse(part) != null);
+    if (isLineCount) {
+      return foreground.withValues(alpha: .5);
+    }
+    return (color ?? foreground).withValues(alpha: .85);
+  }
+
+  FontWeight _badgePartWeight(
+    String part,
+    int index,
+    int total,
+    Color? color,
+  ) {
+    final isLineCount = part.endsWith('h') ||
+        part.endsWith('k') ||
+        (color != null && index == total - 1 && int.tryParse(part) != null);
+    return isLineCount ? FontWeight.w500 : FontWeight.w600;
   }
 }
 
@@ -3023,7 +3169,7 @@ class _ExplorerEditRowState extends State<_ExplorerEditRow> {
       }
     }
     final siblingStyle = TextStyle(
-      fontSize: 13,
+      fontSize: CodeFont.explorerFontSize,
       color: IdeListColors.foreground.withValues(alpha: 0.75),
     );
     return Padding(
@@ -3066,8 +3212,8 @@ class _ExplorerEditRowState extends State<_ExplorerEditRow> {
                 child: IdeInputBox(
                   controller: _controller,
                   focusNode: _focus,
-                  fontSize: 13,
-                  lineHeight: 18,
+                  fontSize: CodeFont.explorerFontSize,
+                  lineHeight: CodeFont.explorerFontSize + 5,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 4,
                     vertical: 1,

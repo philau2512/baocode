@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:baocode/chat/chat_models.dart';
 import 'package:baocode/kernel/acp/acp_connection.dart';
 import 'package:baocode/kernel/agent_kernel.dart';
+import 'package:baocode/kernel/agy/agy_subagent_transcript.dart';
 import 'package:baocode/kernel/antigravity/agy_runtime.dart';
 import 'package:baocode/kernel/antigravity/agy_transport_io.dart';
 import 'package:baocode/kernel/claude_code/claude_code_kernel.dart';
@@ -847,7 +848,9 @@ void main() {
       );
       expect(bgCmdTask.id, '$mainSession/task-4');
       expect(bgCmdTask.background, isTrue);
-      expect(bgCmdTask.stoppable, isFalse);
+      // Stoppable: stopping it ends agy's process, which is what a command
+      // hung in it needs.
+      expect(bgCmdTask.stoppable, isTrue);
       expect(bgCmdTask.status, CommandStatus.running);
       expect(bgCmdTask.outputFile, taskLogPath);
 
@@ -1567,5 +1570,50 @@ void main() {
       expect(frontend.model, 'gemini-4-hydrogen-medium');
       expect((frontend.input, frontend.cacheRead, frontend.output), (3000, 20000, 400));
     });
+  });
+
+  test('reconstructs prompt, child activity, and completion from AGY transcript', () async {
+    final home = await Directory.systemTemp.createTemp('agy-subagent-transcript');
+    addTearDown(() => home.delete(recursive: true));
+    final file = File(
+      '${home.path}\\.gemini\\antigravity-cli\\brain\\sub-1'
+      '\\.system_generated\\logs\\transcript.jsonl',
+    );
+    await file.parent.create(recursive: true);
+    await file.writeAsString([
+      jsonEncode({
+        'type': 'SYSTEM_MESSAGE',
+        'content': '<SYSTEM_MESSAGE>content=Inspect pubspec.yaml</SYSTEM_MESSAGE>',
+      }),
+      jsonEncode({
+        'type': 'PLANNER_RESPONSE',
+        'tool_calls': [
+          {'name': 'read_file', 'id': 'read-1', 'args': {'Path': 'README.md'}},
+        ],
+      }),
+      jsonEncode({
+        'type': 'GENERIC',
+        'content': 'Created At: now\nShowing lines 1-1 of 1\n1: hello',
+      }),
+      jsonEncode({
+        'type': 'PLANNER_RESPONSE',
+        'content': 'Finished checking the file.',
+      }),
+    ].join('\n'));
+
+    final transcript = await AgySubagentTranscriptReader(home: home.path)
+        .inspect(conversation: 'sub-1');
+
+    expect(transcript.items, hasLength(2));
+    expect(transcript.items.first, isA<ToolCallItem>());
+    final tool = transcript.items.first as ToolCallItem;
+    expect(tool.kind, ToolKind.read);
+    expect(tool.output, contains('1: hello'));
+    expect(
+      (transcript.items.last as AssistantTextItem).text,
+      'Finished checking the file.',
+    );
+    expect(transcript.prompt, 'Inspect pubspec.yaml');
+    expect(transcript.completed, isTrue);
   });
 }

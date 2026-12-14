@@ -851,6 +851,19 @@ Note: Source URLs are HTTP redirects; check where they resolve if you need the d
         'rawInput': {'Path': slashed},
       });
       expect(claudeToolUse(readCall).input['file_path'], cleaned);
+      expect(claudeToolUse(readCall).input.containsKey('offset'), isFalse);
+
+      // A slice read as agy reports it: from `StartLine`, `EndLine` of it,
+      // as Claude Code's offset and limit.
+      final slicedRead = call({
+        'kind': 'read',
+        'rawInput': {'Path': slashed, 'StartLine': '301', 'EndLine': '379'},
+      });
+      expect(claudeToolUse(slicedRead).input, {
+        'file_path': cleaned,
+        'offset': 301,
+        'limit': 79,
+      });
 
       final grepCall = call({
         'kind': 'search',

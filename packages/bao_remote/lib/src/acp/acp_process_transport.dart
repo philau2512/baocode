@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../platform/process_tree.dart';
 import 'acp_connection.dart';
 
 /// An `agy acp` process, its stdio as an [AcpTransport].
@@ -99,7 +100,9 @@ class AcpProcessTransport implements AcpTransport {
         ]).then<void>((_) {}, onError: (Object _) => _process.kill()),
       );
     } else {
-      _process.kill();
+      // What it started too: a command left running in the background is
+      // not agy's to end once agy is gone.
+      killProcessTree(_process.pid);
     }
   }
 }

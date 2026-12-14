@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import '../../icons/site_icons.dart';
+import '../../kernel/agy/agy_mcp_plugin.dart';
 import '../../l10n/l10n.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/material_file_icons.dart';
 import '../../theme/workbench_theme.dart' show themeColors;
 import '../chat_models.dart';
 import '../floating/hover_tooltip.dart';
@@ -113,17 +115,38 @@ class ToolCallRow extends StatelessWidget {
 
   bool get _running => status == ToolStatus.running;
 
+  static String _cleanFileLabel(String path) {
+    final hash = path.indexOf('#');
+    return hash < 0 ? path : path.substring(0, hash);
+  }
+
+  @visibleForTesting
+  static String cleanFileLabelForTest(String path) => _cleanFileLabel(path);
+
   String? get _shown => switch (output?.trimRight()) {
     final text? when text.isNotEmpty => text,
     _ => null,
   };
 
   bool get _opens =>
+      kind != ToolKind.read &&
       _answered == null &&
       (_todos != null ||
           results.isNotEmpty ||
           _shown != null ||
-          images.isNotEmpty);
+          images.isNotEmpty ||
+          _mcpCommand != null);
+
+  String? get _mcpCommand =>
+      kind == ToolKind.mcp ? AgyMcpPluginParser.extractCommand(input) : null;
+
+  /// MCP output can contain `path:line` fragments too, but unlike grep it is
+  /// structured tool output and must remain complete when the row expands.
+  bool get _showsSearchResults =>
+      (kind == ToolKind.grep ||
+          kind == ToolKind.search ||
+          kind == ToolKind.web) &&
+      results.isNotEmpty;
 
   /// The questions asked and what the user answered, once they have
   /// (AskUserQuestion): shown under it as they are, not folded in what it
@@ -164,9 +187,12 @@ class ToolCallRow extends StatelessWidget {
   /// [FileOpenScope]) and it is in the project.
   FileOpenRequest? _file(FileOpenScope? files) {
     final path = this.path;
-    if (files == null || path == null) return null;
+    if (path == null) return null;
     if (kind != ToolKind.read && kind != ToolKind.edit) return null;
-    final full = files.resolve(path);
+    // AGY reports Windows absolute paths. Keep them even when the file index
+    // has not seen the path yet; resolving through the index can otherwise
+    // make a valid read/edit row non-clickable.
+    final full = _isAbsoluteWindowsPath(path) ? path : files?.resolve(path);
     if (full == null) return null;
     return FileOpenRequest(
       full,
@@ -174,6 +200,13 @@ class ToolCallRow extends StatelessWidget {
       diff: kind == ToolKind.edit && status == ToolStatus.succeeded,
     );
   }
+
+  static bool _isAbsoluteWindowsPath(String path) =>
+      RegExp(r'^[A-Za-z]:[/\\]').hasMatch(path);
+
+  @visibleForTesting
+  static bool isAbsoluteWindowsPathForTest(String path) =>
+      _isAbsoluteWindowsPath(path);
 
   @override
   Widget build(BuildContext context) {
@@ -236,14 +269,22 @@ class ToolCallRow extends StatelessWidget {
       detail: todo?.detail ?? detail,
       running: _running,
       expanded: expanded,
-      onToggle: _opens ? onToggle : null,
+      // A read/edit row's primary click opens its file. Previously its output
+      // (e.g. "11 lines, 784 bytes") made it toggle instead, which prevents
+      // StepHeader from invoking onOpen.
+      onToggle: file == null && _opens ? onToggle : null,
       onOpen: file == null ? null : () => files!.onOpen(file),
       openTooltip: file == null ? null : context.l10n.sidePanelOpenFile,
       icon: icon,
       trailingGap: 0,
       trailing: trailing,
-      action: switch ((kind, _shown, onSetGoal)) {
-        (ToolKind.goal, final condition?, final set?) when !_running =>
+      action: switch ((file, _opens, onToggle, kind, _shown, onSetGoal)) {
+        (_?, true, final toggle?, _, _, _) => _OutputToggle(
+          expanded: expanded,
+          onTap: toggle,
+        ),
+        (null, _, _, ToolKind.goal, final condition?, final set?)
+            when !_running =>
           _SetGoalButton(onTap: () => set(condition)),
         _ => null,
       },
@@ -268,24 +309,32 @@ class ToolCallRow extends StatelessWidget {
               );
             },
           )
-        : buildHeader(switch (kind) {
+        : buildHeader(switch ((kind, path)) {
+            (ToolKind.read || ToolKind.edit, final filePath?) => FileIcon(
+              _cleanFileLabel(filePath),
+              size: 15,
+            ),
             // A message to another agent: someone speaking, standing out.
-            ToolKind.message => SvgPicture.asset(
+            (ToolKind.message, _) => SvgPicture.asset(
               speakIcon,
               width: 14,
               height: 14,
               colorFilter: ColorFilter.mode(_amber, BlendMode.srcIn),
             ),
-            ToolKind.goal => Icon(Icons.flag_outlined, size: 15, color: _amber),
-            ToolKind.todo => TodoStepLeading(
+            (ToolKind.goal, _) => Icon(
+              Icons.flag_outlined,
+              size: 15,
+              color: _amber,
+            ),
+            (ToolKind.todo, _) => TodoStepLeading(
               todos: _todos,
               expanded: expanded,
               live: liveTodo || _running,
             ),
-            ToolKind.web => webSearchGlobe(),
+            (ToolKind.web, _) => webSearchGlobe(),
             // Claude Code's ToolSearch loads tools' definitions, MCP tools'
             // mostly: it wears their mark too.
-            ToolKind.mcp || ToolKind.search || ToolKind.read
+            (ToolKind.mcp || ToolKind.search || ToolKind.read, _)
                 when kind == ToolKind.mcp ||
                     tool == 'ToolSearch' ||
                     tool == 'McpResource' =>
@@ -313,6 +362,9 @@ class ToolCallRow extends StatelessWidget {
     // A file read or edit shows only its name: the whole path on hover.
     if ((kind == ToolKind.read || kind == ToolKind.edit) && path != null) {
       header = HoverTooltip(content: _pathTooltip, child: header);
+      if (file != null) {
+        header = MouseRegion(cursor: SystemMouseCursors.click, child: header);
+      }
     }
     if (file != null) {
       header = FileLinkMenuRegion(
@@ -332,14 +384,20 @@ class ToolCallRow extends StatelessWidget {
           StepBody(child: _QuestionAnswers(answered: answered))
         else if (_todos case final todos? when expanded)
           StepBody(child: TodoNumberedList(todos: todos))
-        else if (expanded && (results.isNotEmpty || _shown != null))
+        else if (expanded &&
+            (results.isNotEmpty || _shown != null || _mcpCommand != null))
           StepBody(
-            child: results.isNotEmpty && files != null
-                ? _Results(results: results, files: files)
-                : Text(
-                    results.isNotEmpty ? results.join('\n') : _shown!,
-                    style: stepMono,
-                  ),
+            child: _showsSearchResults && files != null
+                ? _Results(
+                    results: results,
+                    files: files,
+                    pattern: input['pattern'] is String
+                        ? input['pattern'] as String
+                        : null,
+                  )
+                : _mcpCommand != null
+                ? _McpBody(command: _mcpCommand!, output: _shown)
+                : Text(_shown ?? results.join('\n'), style: stepMono),
           ),
         if (expanded && images.isNotEmpty) ToolImages(images: _images),
       ],
@@ -463,10 +521,11 @@ class _QuestionAnswers extends StatelessWidget {
 /// A search's matches (`path`, `path:line`), each opening its file where
 /// it is in the project.
 class _Results extends StatelessWidget {
-  const _Results({required this.results, required this.files});
+  const _Results({required this.results, required this.files, this.pattern});
 
   final List<String> results;
   final FileOpenScope files;
+  final String? pattern;
 
   @override
   Widget build(BuildContext context) {
@@ -485,7 +544,7 @@ class _Results extends StatelessWidget {
       cursor: SystemMouseCursors.click,
       builder: (context, hovered) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => files.openLink(link),
+        onTap: () => files.openLink(link, pattern: pattern),
         child: Text(
           result,
           style: stepMono.copyWith(
@@ -760,6 +819,34 @@ String toolVerb(
 }
 
 /// Sets a proposed goal; once it has, says so.
+class _OutputToggle extends StatelessWidget {
+  const _OutputToggle({required this.expanded, required this.onTap});
+
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(2),
+        child: AnimatedRotation(
+          turns: expanded ? 0.25 : 0,
+          duration: const Duration(milliseconds: 150),
+          child: Icon(
+            Icons.chevron_right_rounded,
+            size: 16,
+            color: AppColors.textMuted,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _SetGoalButton extends StatefulWidget {
   const _SetGoalButton({required this.onTap});
 
@@ -804,6 +891,50 @@ class _SetGoalButtonState extends State<_SetGoalButton> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Displays the invoked MCP query/command and its output below it.
+class _McpBody extends StatelessWidget {
+  const _McpBody({required this.command, required this.output});
+
+  final String command;
+  final String? output;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '> ',
+                style: TextStyle(color: AppColors.textFaint),
+              ),
+              TextSpan(
+                text: command,
+                style: TextStyle(
+                  color: themeColors.get('terminal.ansiBrightCyan') ??
+                      AppColors.syntaxOption,
+                ),
+              ),
+            ],
+          ),
+          style: stepMono,
+        ),
+        if (output != null && output!.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            height: 1,
+            color: themeColors.get('panel.border') ?? AppColors.partBorder,
+          ),
+          const SizedBox(height: 10),
+          Text(output!, style: stepMono),
+        ],
+      ],
     );
   }
 }

@@ -289,8 +289,8 @@ void main() {
     expect(find.text('Partly supported'), findsNothing);
     expect(
       find.byTooltip(
-        'Partly supported: Its themes apply; the rest of it does nothing in '
-        'BaoCode.',
+        'Partly supported: Its themes, grammars and languages apply; the rest '
+        'of it does nothing in BaoCode.',
       ),
       findsOneWidget,
     );

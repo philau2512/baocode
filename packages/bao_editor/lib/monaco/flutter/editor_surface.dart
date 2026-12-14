@@ -1503,7 +1503,11 @@ class _EditorSurfaceState extends State<EditorSurface>
     _fling?.stop();
     _stopRevealScroll();
     _clearRevealPulse();
-    (_wheel ??= WheelGlider(vsync: this, move: _glide)).add(
+    (_wheel ??= WheelGlider(
+      vsync: this,
+      move: _glide,
+      onDone: _scheduleGeometry,
+    )).add(
       Offset(dx, dy),
       at: Offset(_scrollLeft, _scrollTop),
       max: Offset(_maxScrollLeft(layout), _maxScrollTop(layout)),
@@ -1864,9 +1868,9 @@ class _EditorSurfaceState extends State<EditorSurface>
         if (!slider.needed) return;
         final y = position.dy - geometry.verticalScrollbarRect.top;
         if (y < slider.position || y >= slider.position + slider.size) {
-          // Clicking the track pages toward the pointer.
-          final page = layout.viewportSize.height;
-          _scrollBy(0, y < slider.position ? -page : page);
+          // Clicking the track jumps to the clicked position, with the
+          // scrollbar thumb centered under the pointer.
+          _setScroll(top: slider.scrollForClick(y));
           return;
         }
         _dragStartScroll = _scrollTop;
@@ -1877,8 +1881,9 @@ class _EditorSurfaceState extends State<EditorSurface>
         if (!slider.needed) return;
         final x = position.dx - geometry.horizontalScrollbarRect.left;
         if (x < slider.position || x >= slider.position + slider.size) {
-          final page = layout.viewportSize.width;
-          _scrollBy(x < slider.position ? -page : page, 0);
+          // Clicking the track jumps to the clicked position, with the
+          // scrollbar thumb centered under the pointer.
+          _setScroll(left: slider.scrollForClick(x));
           return;
         }
         _dragStartScroll = _scrollLeft;
@@ -2289,6 +2294,7 @@ class _EditorSurfaceState extends State<EditorSurface>
     (_fling ??= TrackpadFling(
       vsync: this,
       move: _flingBy,
+      onDone: _scheduleGeometry,
     )).start(context, event);
   }
 
@@ -3150,28 +3156,30 @@ class _EditorSurfaceState extends State<EditorSurface>
               ),
             Positioned.fill(
               child: IgnorePointer(
-                child: CustomPaint(
-                  painter: EditorScrollbarPainter(
-                    layout: layout,
-                    theme: theme,
-                    contentRect: contentRect,
-                    verticalTrack: geometry.verticalScrollbarRect,
-                    horizontalTrack: geometry.horizontalScrollbarRect,
-                    vertical: _verticalSlider(layout, geometry),
-                    horizontal: _horizontalSlider(layout, geometry),
-                    scrollTop: _scrollTop,
-                    scrollLeft: _scrollLeft,
-                    scrollHeight: scrollHeight,
-                    decorations: _decorations,
-                    overviewCache: _overviewCache,
-                    cursorLines: activeLines.toList(),
-                    hovered: _hoveredScrollbar,
-                    dragging: switch (_dragMode) {
-                      _DragMode.verticalScrollbar => ScrollbarPart.vertical,
-                      _DragMode.horizontalScrollbar => ScrollbarPart.horizontal,
-                      _ => ScrollbarPart.none,
-                    },
-                    fade: _scrollbarFade,
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: EditorScrollbarPainter(
+                      layout: layout,
+                      theme: theme,
+                      contentRect: contentRect,
+                      verticalTrack: geometry.verticalScrollbarRect,
+                      horizontalTrack: geometry.horizontalScrollbarRect,
+                      vertical: _verticalSlider(layout, geometry),
+                      horizontal: _horizontalSlider(layout, geometry),
+                      scrollTop: _scrollTop,
+                      scrollLeft: _scrollLeft,
+                      scrollHeight: scrollHeight,
+                      decorations: _decorations,
+                      overviewCache: _overviewCache,
+                      cursorLines: activeLines.toList(),
+                      hovered: _hoveredScrollbar,
+                      dragging: switch (_dragMode) {
+                        _DragMode.verticalScrollbar => ScrollbarPart.vertical,
+                        _DragMode.horizontalScrollbar => ScrollbarPart.horizontal,
+                        _ => ScrollbarPart.none,
+                      },
+                      fade: _scrollbarFade,
+                    ),
                   ),
                 ),
               ),

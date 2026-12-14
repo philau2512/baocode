@@ -41,6 +41,7 @@ import '../vsix/zip_reader.dart' show decodeText;
 import 'extension_widgets.dart';
 import 'extensions_model.dart';
 import 'readme_html.dart';
+import 'server_suggestions.dart';
 import '../../ide/ide_hover.dart';
 
 enum ExtensionDetailTab { details, features, changelog }
@@ -52,6 +53,8 @@ class ExtensionDetailPage extends StatefulWidget {
     required this.id,
     this.initialTab = ExtensionDetailTab.details,
     this.onError,
+    this.serversFor,
+    this.installServer,
   });
 
   final ExtensionsModel model;
@@ -60,6 +63,14 @@ class ExtensionDetailPage extends StatefulWidget {
   final String id;
   final ExtensionDetailTab initialTab;
   final ValueChanged<String>? onError;
+
+  /// The IDE's language servers for the extension's languages, when the
+  /// page can ask for them; the Compatibility section lists them.
+  final ExtensionServerQuery? serversFor;
+
+  /// Installs the server [ExtensionServerSuggestion.id]; the page lists the
+  /// servers again after it.
+  final Future<void> Function(String id)? installServer;
 
   @override
   State<ExtensionDetailPage> createState() => _ExtensionDetailPageState();
@@ -82,6 +93,14 @@ class _ExtensionDetailPageState extends State<ExtensionDetailPage> {
   Future<String?>? _changelog;
   Future<ExtensionManifestInfo?>? _manifest;
   Future<CapabilityReport?>? _galleryCapability;
+
+  /// The extension's contributed languages, and the catalog's servers for
+  /// them; null until the manifest is read, or when the page cannot ask.
+  Set<String> _serverLanguages = const {};
+  Future<List<ExtensionServerSuggestion>>? _servers;
+
+  /// The server installing (its id), for its button.
+  String? _installingServer;
 
   ExtensionsModel get _model => widget.model;
   OpenVsxClient get _client => _model.gallery;
@@ -162,11 +181,30 @@ class _ExtensionDetailPageState extends State<ExtensionDetailPage> {
                 ? null
                 : analyzeExtensionCapabilities(manifest),
           );
+    _loadServers();
     // A tab not shown has no listener yet: its failure is shown when it is,
     // not reported as unhandled.
     for (final future in [_readme, _changelog, _manifest, _galleryCapability]) {
       future?.ignore();
     }
+  }
+
+  /// Asks [ExtensionDetailPage.serversFor] for the servers of the
+  /// languages the manifest contributes, once it is read.
+  void _loadServers() {
+    final query = widget.serversFor;
+    _servers = null;
+    _serverLanguages = const {};
+    if (query == null) return;
+    _manifest!.then((manifest) {
+      if (!mounted || manifest == null) return;
+      final ids = extensionLanguageIds(manifest);
+      if (ids.isEmpty) return;
+      setState(() {
+        _serverLanguages = ids;
+        _servers = query(ids);
+      });
+    }).ignore();
   }
 
   Future<GalleryExtension?> _fetchGallery() {
@@ -866,6 +904,7 @@ class _ExtensionDetailPageState extends State<ExtensionDetailPage> {
                 ? const SizedBox(height: 20)
                 : CapabilitySummary(snapshot.data!),
           ),
+        _languageServersSection(context),
         const SizedBox(height: 20),
         Text(l10n.extsInformation, style: heading),
         const SizedBox(height: 8),
@@ -900,6 +939,111 @@ class _ExtensionDetailPageState extends State<ExtensionDetailPage> {
         if (installed != null) row(l10n.extsInfoLocation, installed.location),
       ],
     );
+  }
+
+  /// The catalog's language servers for the languages the extension adds:
+  /// what would analyze them, and its Install, so that an extension is not
+  /// taken for one that does (BaoCode runs no extension code).
+  Widget _languageServersSection(BuildContext context) {
+    final servers = _servers;
+    if (servers == null) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    final colors = themeColors;
+    final muted = TextStyle(
+      fontSize: 12,
+      color: colors['descriptionForeground'],
+    );
+    return FutureBuilder<List<ExtensionServerSuggestion>>(
+      future: servers,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const SizedBox.shrink();
+        }
+        if (data == null) return const SizedBox.shrink();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 20),
+            Text(
+              l10n.extsTabLanguageServers,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: colors['foreground'],
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (data.isEmpty) Text(l10n.extsNoLanguageServer, style: muted),
+            for (final server in data) _serverRow(context, server, muted),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _serverRow(
+    BuildContext context,
+    ExtensionServerSuggestion server,
+    TextStyle muted,
+  ) {
+    final l10n = context.l10n;
+    final busy = _installingServer == server.id;
+    final reason = server.installed ? null : server.reason;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: SelectableText(
+                  server.id,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: themeColors['foreground'],
+                  ),
+                ),
+              ),
+              if (server.installed)
+                Text(l10n.extInstalled, style: muted)
+              else if (server.installable)
+                ExtensionActionButton(
+                  label: busy ? l10n.extInstalling : l10n.extInstall,
+                  onPressed: busy
+                      ? null
+                      : () => unawaited(_installServer(server)),
+                ),
+            ],
+          ),
+          if (reason != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(reason, style: muted),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _installServer(ExtensionServerSuggestion server) async {
+    final install = widget.installServer;
+    if (install == null || _installingServer != null) return;
+    final l10n = context.l10n;
+    setState(() => _installingServer = server.id);
+    try {
+      await install(server.id);
+      if (!mounted) return;
+      final query = widget.serversFor;
+      setState(() {
+        _servers = query == null ? null : query(_serverLanguages);
+      });
+    } catch (error) {
+      widget.onError?.call(l10n.extInstallError(server.id, '$error'));
+    } finally {
+      if (mounted) setState(() => _installingServer = null);
+    }
   }
 }
 

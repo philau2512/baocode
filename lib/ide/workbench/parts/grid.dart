@@ -21,6 +21,7 @@ import '../../ide_tab_bar.dart';
 import '../../services/debug_view.dart';
 import '../../services/language.dart';
 import '../../services/layout.dart';
+import '../../services/scm_service.dart';
 import '../options.dart';
 import '../services.dart';
 import '../style.dart';
@@ -70,7 +71,13 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_service, _services.get<DebugViewService>()]),
+    listenable: Listenable.merge([
+      _service,
+      _services.get<DebugViewService>(),
+      // The Source Control view's style swaps the layout (the Git log takes
+      // the editor's place, the VS Code view does not).
+      _services.get<ScmService>(),
+    ]),
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) =>
           _split(context, _services, constraints.biggest),
@@ -95,20 +102,22 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
   Widget _chatSlot(double width, {Widget? trailing}) {
     final shown = width > 0;
     final laidOut = shown ? width : _service.chatWidth;
-    return SizedBox(
-      key: const ValueKey('ide-chat'),
-      width: width,
-      child: OverflowBox(
-        alignment: Alignment.topLeft,
-        minWidth: laidOut,
-        maxWidth: laidOut,
-        child: Offstage(
-          offstage: !shown,
-          child: TickerMode(
-            enabled: shown,
-            child: ExcludeFocus(
-              excluding: !shown,
-              child: _chatPart(trailing: trailing),
+    return RepaintBoundary(
+      child: SizedBox(
+        key: const ValueKey('ide-chat'),
+        width: width,
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: laidOut,
+          maxWidth: laidOut,
+          child: Offstage(
+            offstage: !shown,
+            child: TickerMode(
+              enabled: shown,
+              child: ExcludeFocus(
+                excluding: !shown,
+                child: _chatPart(trailing: trailing),
+              ),
             ),
           ),
         ),
@@ -239,17 +248,21 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
     final chatVisible = columns.chat > 0;
     // Source Control, the Git log, has the side bar's and the editor's
     // place, above the panel; the editor is kept, back as another view
-    // shows.
+    // shows. The traditional VS Code view stays a narrow side bar, so only
+    // the JetBrains style takes the editor's place.
     final gitLog =
         !editorHidden &&
         sidebarVisible &&
-        _service.view == IdeSideView.sourceControl;
-    final sidebar = SizedBox(
-      key: const ValueKey('ide-sidebar'),
-      width: columns.sidebar,
-      child: KeyedSubtree(
-        key: _sidebarKey,
-        child: SideBarPart(options: widget.options),
+        _service.view == IdeSideView.sourceControl &&
+        !_services.get<ScmService>().usesVscodeStyle;
+    final sidebar = RepaintBoundary(
+      child: SizedBox(
+        key: const ValueKey('ide-sidebar'),
+        width: columns.sidebar,
+        child: KeyedSubtree(
+          key: _sidebarKey,
+          child: SideBarPart(options: widget.options),
+        ),
       ),
     );
     // With the side bar hidden, by the activity bar: dragged out, it opens
@@ -455,9 +468,11 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
     );
     final panelVisible = rows.panel > 0;
     final debug = _services.get<DebugViewService>().service;
-    final editor = KeyedSubtree(
-      key: const ValueKey('ide-editor'),
-      child: EditorPart(options: widget.options),
+    final editor = RepaintBoundary(
+      child: KeyedSubtree(
+        key: const ValueKey('ide-editor'),
+        child: EditorPart(options: widget.options),
+      ),
     );
     final toolbarLocation = debug?.settings().toolBarLocation;
     // In the middle of the gap over the panel's card.

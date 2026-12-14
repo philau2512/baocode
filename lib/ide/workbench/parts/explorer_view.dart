@@ -176,6 +176,7 @@ class ExplorerViewPart extends StatelessWidget {
                                 for (final (_, git) in workspace.repositories)
                                   git,
                               ],
+                              languages: workspace.languages,
                               onAddFolder: addsFolders
                                   ? options.onAddFolder
                                   : null,
