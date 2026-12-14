@@ -10359,6 +10359,14 @@ class AppLocalizationsVi extends AppLocalizations {
       'Chọn bố cục mà view Source Control mở mặc định: Git log (JetBrains) hay bảng Changes và Graph (VS Code).';
 
   @override
+  String get generalSettingsReviewAutoAdvance =>
+      'Chuyển sang tệp kế tiếp sau Giữ/Hoàn tác';
+
+  @override
+  String get generalSettingsReviewAutoAdvanceDescription =>
+      'Khi bạn giữ hoặc hoàn tác thay đổi của agent trên một tệp, mở tệp kế tiếp còn thay đổi đang chờ. Tắt để ở lại tệp vừa xử lý thay vì tự nhảy tới tệp khác.';
+
+  @override
   String get generalSettingsScmViewJetbrains => 'JetBrains';
 
   @override

@@ -9761,6 +9761,13 @@ class AppLocalizationsZh extends AppLocalizations {
       '选择源代码管理视图默认以哪种布局打开：Git 日志（JetBrains）或 Changes 与 Graph 面板（VS Code）。';
 
   @override
+  String get generalSettingsReviewAutoAdvance => '保留或撤销后转到下一个文件';
+
+  @override
+  String get generalSettingsReviewAutoAdvanceDescription =>
+      '保留或撤销某个文件的智能体更改后，自动打开仍待处理的下一个文件。关闭后则停留在刚处理的文件，不会自动跳转。';
+
+  @override
   String get generalSettingsScmViewJetbrains => 'JetBrains';
 
   @override

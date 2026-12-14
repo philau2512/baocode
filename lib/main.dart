@@ -53,6 +53,7 @@ import 'ide/language_mode.dart';
 import 'ide/lsp/language_features.dart';
 import 'ide/lsp/lsp_process.dart';
 import 'ide/lsp/packs/language_packs.dart';
+import 'ide/review_auto_advance.dart';
 import 'ide/terminal/pty.dart';
 import 'ide/terminal/terminal_clipboard.dart' show TerminalCopyOnSelection;
 import 'ide/terminal/terminal_colors.dart';
@@ -779,6 +780,8 @@ void followSettingsFiles(SettingsFiles files) {
   EditorMinimap.follow(files.settings);
   // Whether the explorer compresses single-child folders into one row.
   ExplorerCompactFolders.follow(files.settings);
+  // Whether keeping or undoing a file's agent change opens the next pending.
+  ReviewAutoAdvance.follow(files.settings);
   // Default file character encoding (`files.encoding`) and auto-guessing.
   FileEncodingSettings.follow(files.settings);
   // Whether selecting text in a terminal copies it to the clipboard.

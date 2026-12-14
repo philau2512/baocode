@@ -16727,6 +16727,18 @@ abstract class AppLocalizations {
   /// **'Choose the layout the Source Control view opens with: the Git log (JetBrains) or the Changes and Graph panes (VS Code).'**
   String get generalSettingsScmViewStyleDescription;
 
+  /// No description provided for @generalSettingsReviewAutoAdvance.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to the next file after Keep or Undo'**
+  String get generalSettingsReviewAutoAdvance;
+
+  /// No description provided for @generalSettingsReviewAutoAdvanceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'When you keep or undo a file\'s agent changes, open the next file that still has changes pending. Turn it off to stay on the file you just handled instead of jumping ahead.'**
+  String get generalSettingsReviewAutoAdvanceDescription;
+
   /// No description provided for @generalSettingsScmViewJetbrains.
   ///
   /// In en, this message translates to:

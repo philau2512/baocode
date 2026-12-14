@@ -23,6 +23,7 @@ import 'ide_hover.dart';
 import 'ide_menu.dart';
 import 'ide_original_diff.dart';
 import 'ide_workspace.dart' show IdeDiffOriginal;
+import 'review_auto_advance.dart';
 
 /// A file's change pending in an agent's conversation, as the editor shows
 /// it in the file (Cursor's inline Keep and Undo): held against [base], the
@@ -181,9 +182,8 @@ class IdeAgentEdits extends ChangeNotifier {
   }
 
   /// Whether any chat session already owns a pending edit for [path].
-  bool hasSessionEdit(String path) => _sessions.any(
-    (session) => _reviews[session]?.baseOf(path) != null,
-  );
+  bool hasSessionEdit(String path) =>
+      _sessions.any((session) => _reviews[session]?.baseOf(path) != null);
 
   /// The agents' changes still pending, each with its turn and what that
   /// turn was asked (see [ChatSession.turnEdits]).
@@ -868,7 +868,7 @@ class IdeAgentEditActions extends StatelessWidget {
                 label: l10n.agentUndoFile,
                 onTap: () {
                   edit.undoFile();
-                  hunks.openNext(edit);
+                  if (ReviewAutoAdvance.on.value) hunks.openNext(edit);
                 },
                 primary: false,
               ),
@@ -877,7 +877,7 @@ class IdeAgentEditActions extends StatelessWidget {
                 label: l10n.agentKeepFile,
                 onTap: () {
                   edit.keepFile();
-                  hunks.openNext(edit);
+                  if (ReviewAutoAdvance.on.value) hunks.openNext(edit);
                 },
                 primary: true,
               ),
@@ -915,10 +915,7 @@ class IdeAgentEditActions extends StatelessWidget {
         alignRight: true,
         entries: ideMenuGroups([
           [
-            IdeMenuAction(
-              l10n.stripKeepAll,
-              onSelected: keepAll,
-            ),
+            IdeMenuAction(l10n.stripKeepAll, onSelected: keepAll),
             IdeMenuAction(
               l10n.stripUndoAll,
               enabled: undoAll != null,
