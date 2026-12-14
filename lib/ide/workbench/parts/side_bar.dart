@@ -15,6 +15,7 @@ import '../../../workspace/window_controls.dart';
 import '../../file_service.dart';
 import '../../git/ide_git_commit_panel.dart';
 import '../../git/ide_git_log_view.dart';
+import '../../git/ide_scm_view.dart';
 import '../../ide_modern_ui.dart';
 import '../../search/ide_search_view.dart';
 import '../../services/chat.dart';
@@ -123,62 +124,93 @@ class SideBarPart extends StatelessWidget {
         ),
         onError: host.report,
       ),
-      // The Git log, in the side bar's and the editor's place (see
-      // [_split]): the local changes' commit box and groups its first row's
-      // details, their changes in its table's place.
-      IdeSideView.sourceControl => IdeGitLogView(
-        key: scm.logKey,
-        host: workspace,
-        session: scm.session,
-        notifications: workspace.notifications,
-        islands: WorkbenchStyle.islands,
-        ai: options.commitMessage,
-        onAsk: chat.canAsk ? chat.ask : null,
-        onFixup: (git, commit) async =>
-            scm.panelKey.currentState?.fixupInto(git, commit),
-        onOpen: (path) {
-          scm.leaveGitLog();
-          unawaited(editors.open(path, focusEditor: true));
-        },
-        onAddToChat: options.onAddToChat,
-        // Another worktree's changes and branch in Source Control.
-        worktrees: IdeGitWorktreeChoice(
-          following: false,
-          onSelect: workspace.openWorktree == null
-              ? null
-              : (path) {
-                  if (path != null) workspace.showWorktree(path);
+      // Source Control: the traditional VS Code view (Changes and Graph
+      // panes) when `scm.viewStyle` picks it, else the Git log, in the side
+      // bar's and the editor's place (see [_split]): the local changes'
+      // commit box and groups its first row's details, their changes in its
+      // table's place.
+      IdeSideView.sourceControl =>
+        scm.usesVscodeStyle
+            ? IdeScmView(
+                key: scm.scmViewKey,
+                host: workspace,
+                session: scm.session,
+                sessionOf: scm.sessionOf,
+                notifications: workspace.notifications,
+                showTitle: false,
+                onOpen: (path, {focusEditor = false}) =>
+                    editors.open(path, focusEditor: focusEditor),
+                onOpenChange: scm.openChange,
+                onRevealInExplorer: (path) {
+                  scm.leaveGitLog();
+                  services.get<ExplorerService>().reveal(path);
                 },
-        ),
-        changes: IdeGitCommitPanel(
-          onAsk: chat.canAsk ? chat.ask : null,
-          key: scm.panelKey,
-          host: workspace,
-          session: scm.session,
-          sessionOf: scm.sessionOf,
-          notifications: workspace.notifications,
-          onOpen: (path, {focusEditor = false}) {
-            scm.leaveGitLog();
-            return editors.open(path, focusEditor: focusEditor);
-          },
-          onOpenChange: scm.openChangeInLog,
-          onRevealInExplorer: (path) {
-            scm.leaveGitLog();
-            services.get<ExplorerService>().reveal(path);
-          },
-          onAddToChat: options.onAddToChat,
-          // A remote workspace's paths are its host's: the Trash here would
-          // not have them (and would move a same-named local file).
-          trash:
-              workspace.files is! IdeHostFiles && WindowControls.canMoveToTrash
-              ? WindowControls.moveToTrash
-              : null,
-          commitMessage: options.commitMessage,
-          hunks: scm.hunks,
-          changelists: scm.changelists,
-          onShowDiff: (files, index) => scm.session.log.showDiff(files, index),
-        ),
-      ),
+                onCheckout: scm.checkoutOf,
+                onAddToChat: options.onAddToChat,
+                // A remote workspace's paths are its host's: the Trash here
+                // would not have them.
+                trash:
+                    workspace.files is! IdeHostFiles &&
+                        WindowControls.canMoveToTrash
+                    ? WindowControls.moveToTrash
+                    : null,
+                commitMessage: options.commitMessage,
+              )
+            : IdeGitLogView(
+                key: scm.logKey,
+                host: workspace,
+                session: scm.session,
+                notifications: workspace.notifications,
+                islands: WorkbenchStyle.islands,
+                ai: options.commitMessage,
+                onAsk: chat.canAsk ? chat.ask : null,
+                onFixup: (git, commit) async =>
+                    scm.panelKey.currentState?.fixupInto(git, commit),
+                onOpen: (path) {
+                  scm.leaveGitLog();
+                  unawaited(editors.open(path, focusEditor: true));
+                },
+                onAddToChat: options.onAddToChat,
+                // Another worktree's changes and branch in Source Control.
+                worktrees: IdeGitWorktreeChoice(
+                  following: false,
+                  onSelect: workspace.openWorktree == null
+                      ? null
+                      : (path) {
+                          if (path != null) workspace.showWorktree(path);
+                        },
+                ),
+                changes: IdeGitCommitPanel(
+                  onAsk: chat.canAsk ? chat.ask : null,
+                  key: scm.panelKey,
+                  host: workspace,
+                  session: scm.session,
+                  sessionOf: scm.sessionOf,
+                  notifications: workspace.notifications,
+                  onOpen: (path, {focusEditor = false}) {
+                    scm.leaveGitLog();
+                    return editors.open(path, focusEditor: focusEditor);
+                  },
+                  onOpenChange: scm.openChangeInLog,
+                  onRevealInExplorer: (path) {
+                    scm.leaveGitLog();
+                    services.get<ExplorerService>().reveal(path);
+                  },
+                  onAddToChat: options.onAddToChat,
+                  // A remote workspace's paths are its host's: the Trash here would
+                  // not have them (and would move a same-named local file).
+                  trash:
+                      workspace.files is! IdeHostFiles &&
+                          WindowControls.canMoveToTrash
+                      ? WindowControls.moveToTrash
+                      : null,
+                  commitMessage: options.commitMessage,
+                  hunks: scm.hunks,
+                  changelists: scm.changelists,
+                  onShowDiff: (files, index) =>
+                      scm.session.log.showDiff(files, index),
+                ),
+              ),
       IdeSideView.debug => switch (debugView.service) {
         final debug? => DebugView(
           service: debug,

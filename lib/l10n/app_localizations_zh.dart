@@ -9751,6 +9751,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get generalSettingsComposerSendCmdEnter => '⌘Enter';
 
   @override
+  String get generalSettingsScmViewStyle => '源代码管理视图';
+
+  @override
+  String get generalSettingsScmViewStyleDescription =>
+      '选择源代码管理视图默认以哪种布局打开：Git 日志（JetBrains）或 Changes 与 Graph 面板（VS Code）。';
+
+  @override
+  String get generalSettingsScmViewJetbrains => 'JetBrains';
+
+  @override
+  String get generalSettingsScmViewVscode => 'VS Code';
+
+  @override
   String get generalSettingsComposerPolish => '提示词增强按钮';
 
   @override

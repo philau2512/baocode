@@ -27,6 +27,7 @@ import '../git/ide_git_branch_popup.dart';
 import '../git/ide_git_commit_panel.dart';
 import '../git/ide_git_log_view.dart';
 import '../git/ide_scm_view.dart';
+import '../git/scm_view_style.dart';
 import '../host_paths.dart';
 import '../ide_agent_edits.dart';
 import '../ide_dates.dart';
@@ -52,6 +53,8 @@ class ScmService extends ChangeNotifier implements WorkbenchStorageParticipant {
     _session = _newSession();
     favoriteBranches.addListener(storage.changed);
     changelists.addListener(storage.changed);
+    _keptStyle = settings?[IdeScmViewStyle.settingKey];
+    settings?.addListener(_followViewStyle);
   }
 
   final WorkbenchHost host;
@@ -78,6 +81,43 @@ class ScmService extends ChangeNotifier implements WorkbenchStorageParticipant {
   final panelKey = GlobalKey<IdeGitCommitPanelState>();
   final logKey = GlobalKey<IdeGitLogViewState>();
 
+  /// The VS Code Source Control view, while it shows (its own commit input
+  /// and Graph pane), kept for [commandTarget] to reach.
+  final scmViewKey = GlobalKey<IdeScmViewState>();
+
+  /// The view Source Control opens with, from settings.json.
+  IdeScmViewStyle get viewStyle =>
+      IdeScmViewStyle.fromSetting(settings?[IdeScmViewStyle.settingKey]);
+  bool get usesVscodeStyle => viewStyle == IdeScmViewStyle.vscode;
+
+  /// The Git commands of the Source Control view now shown: the VS Code
+  /// view's, or the JetBrains log's Commit panel.
+  IdeScmCommandTarget? get commandTarget =>
+      usesVscodeStyle ? scmViewKey.currentState : panelKey.currentState;
+
+  /// The `scm.viewStyle` last read; when it changes on disk, the view swaps.
+  Object? _keptStyle;
+  void _followViewStyle() {
+    final settings = this.settings;
+    if (settings == null) return;
+    final kept = settings[IdeScmViewStyle.settingKey];
+    if (kept == _keptStyle) return;
+    _keptStyle = kept;
+    _applyStyleViewMode();
+    notifyListeners();
+  }
+
+  /// The changes show grouped by directory (Tree) for the JetBrains log and
+  /// flat (List) for the traditional VS Code view, the way each names them;
+  /// a repository's `...` menu still switches within the session.
+  void _applyStyleViewMode() {
+    final tree = viewStyle == IdeScmViewStyle.jetbrains;
+    _session.treeView = tree;
+    for (final session in _sessions.values) {
+      session.treeView = tree;
+    }
+  }
+
   IdeWorkspace? _workspace;
   IdeWorkspace get workspace => _workspace!;
 
@@ -90,7 +130,8 @@ class ScmService extends ChangeNotifier implements WorkbenchStorageParticipant {
   final Map<IdeGitRepository?, IdeScmSession> _sessions = {};
 
   IdeScmSession _newSession() =>
-      IdeScmSession(settings: settings, favoriteBranches: favoriteBranches);
+      IdeScmSession(settings: settings, favoriteBranches: favoriteBranches)
+        ..treeView = viewStyle == IdeScmViewStyle.jetbrains;
 
   /// The session of [git], the one shown's or another's.
   IdeScmSession sessionOf(IdeGitRepository git) =>
@@ -659,11 +700,11 @@ class ScmService extends ChangeNotifier implements WorkbenchStorageParticipant {
   // --- Branches and the Commit panel ---------------------------------------
 
   /// Runs [action] on the Source Control view, shown first if it is not.
-  void onScmView(void Function(IdeGitCommitPanelState view) action) {
-    if (panelKey.currentState case final view?) return action(view);
+  void onScmView(void Function(IdeScmCommandTarget view) action) {
+    if (commandTarget case final view?) return action(view);
     host.showView(IdeSideView.sourceControl);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (panelKey.currentState case final view?) action(view);
+      if (commandTarget case final view?) action(view);
     });
   }
 
@@ -738,6 +779,7 @@ class ScmService extends ChangeNotifier implements WorkbenchStorageParticipant {
 
   @override
   void dispose() {
+    settings?.removeListener(_followViewStyle);
     favoriteBranches.removeListener(storage.changed);
     changelists.removeListener(storage.changed);
     if (_workspace != null) detach();

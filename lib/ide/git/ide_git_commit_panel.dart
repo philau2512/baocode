@@ -49,6 +49,7 @@ import 'ide_git_stash_view.dart';
 import 'ide_scm_view.dart' show IdeScmSession;
 import 'scm_host.dart';
 import 'scm_tree.dart';
+import 'scm_view_style.dart';
 
 class IdeGitCommitPanel extends StatefulWidget {
   const IdeGitCommitPanel({
@@ -226,7 +227,8 @@ final class _FileRow extends _Row {
 }
 
 class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
-    with IdeKeyboardList<IdeGitCommitPanel> {
+    with IdeKeyboardList<IdeGitCommitPanel>
+    implements IdeScmCommandTarget {
   final FocusNode _listFocus = FocusNode(debugLabel: 'commit changes');
   final FocusNode _inputFocus = FocusNode(debugLabel: 'commit message');
   final ScrollController _scroll = SmoothScrollController();
@@ -264,9 +266,8 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
   /// The repositories listed: each of the host's where it lists them all (a
   /// folder's project whose own folder is no repository), the one chosen in
   /// the log's repository menu otherwise.
-  List<IdeGitRepository> get _repositories => widget.host.listsEveryRepository
-      ? _allRepositories
-      : [?_git];
+  List<IdeGitRepository> get _repositories =>
+      widget.host.listsEveryRepository ? _allRepositories : [?_git];
 
   /// Each of the host's repositories, else its one: the changelists span
   /// them all.
@@ -463,34 +464,45 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
   // --- What the workbench asks of it ---------------------------------------
 
   /// Whether the commit message has the keyboard (`scmRepository`).
+  @override
   bool get inputHasFocus => _inputFocus.hasFocus;
 
+  @override
   bool get hasValidation => _validation != null;
 
+  @override
   bool get inputHasSelection {
     final selection = _session.message.selection;
     return selection.isValid && !selection.isCollapsed;
   }
 
+  @override
   void clearValidation() => setState(() => _validation = null);
 
+  @override
   void clearInput() => _session.message.clear();
 
   /// The tree, where a row was focused; else the commit message.
+  @override
   void focus() => (_selected == null ? _inputFocus : _listFocus).requestFocus();
 
+  @override
   Future<void> commit() => _commit();
 
+  @override
   Future<void> fetch() async => _run(() async => _git?.fetch());
 
+  @override
   Future<void> fetchAll() => _run(() async {
     for (final git in _allRepositories) {
       await git.fetch();
     }
   });
 
+  @override
   Future<void> pull() => _run(() async => _git?.pull());
 
+  @override
   Future<void> push() => _run(() async {
     if (_git case final git?) await ideGitPushOrPublish(git);
   });

@@ -16709,6 +16709,30 @@ abstract class AppLocalizations {
   /// **'⌘Enter'**
   String get generalSettingsComposerSendCmdEnter;
 
+  /// No description provided for @generalSettingsScmViewStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Source Control view'**
+  String get generalSettingsScmViewStyle;
+
+  /// No description provided for @generalSettingsScmViewStyleDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the layout the Source Control view opens with: the Git log (JetBrains) or the Changes and Graph panes (VS Code).'**
+  String get generalSettingsScmViewStyleDescription;
+
+  /// No description provided for @generalSettingsScmViewJetbrains.
+  ///
+  /// In en, this message translates to:
+  /// **'JetBrains'**
+  String get generalSettingsScmViewJetbrains;
+
+  /// No description provided for @generalSettingsScmViewVscode.
+  ///
+  /// In en, this message translates to:
+  /// **'VS Code'**
+  String get generalSettingsScmViewVscode;
+
   /// No description provided for @generalSettingsComposerPolish.
   ///
   /// In en, this message translates to:

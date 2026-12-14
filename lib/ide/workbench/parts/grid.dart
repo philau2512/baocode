@@ -21,6 +21,7 @@ import '../../ide_tab_bar.dart';
 import '../../services/debug_view.dart';
 import '../../services/language.dart';
 import '../../services/layout.dart';
+import '../../services/scm_service.dart';
 import '../options.dart';
 import '../services.dart';
 import '../style.dart';
@@ -70,7 +71,13 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([_service, _services.get<DebugViewService>()]),
+    listenable: Listenable.merge([
+      _service,
+      _services.get<DebugViewService>(),
+      // The Source Control view's style swaps the layout (the Git log takes
+      // the editor's place, the VS Code view does not).
+      _services.get<ScmService>(),
+    ]),
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) =>
           _split(context, _services, constraints.biggest),
@@ -241,11 +248,13 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
     final chatVisible = columns.chat > 0;
     // Source Control, the Git log, has the side bar's and the editor's
     // place, above the panel; the editor is kept, back as another view
-    // shows.
+    // shows. The traditional VS Code view stays a narrow side bar, so only
+    // the JetBrains style takes the editor's place.
     final gitLog =
         !editorHidden &&
         sidebarVisible &&
-        _service.view == IdeSideView.sourceControl;
+        _service.view == IdeSideView.sourceControl &&
+        !_services.get<ScmService>().usesVscodeStyle;
     final sidebar = RepaintBoundary(
       child: SizedBox(
         key: const ValueKey('ide-sidebar'),

@@ -120,37 +120,36 @@ class ScmContribution extends WorkbenchRegistrations {
         WorkbenchAction.catalog(
           'scm.acceptInput',
           palette: false,
-          precondition: (_) =>
-              scm.panelKey.currentState?.inputHasFocus ?? false,
-          run: (_, _) => unawaited(scm.panelKey.currentState?.commit()),
+          precondition: (_) => scm.commandTarget?.inputHasFocus ?? false,
+          run: (_, _) => unawaited(scm.commandTarget?.commit()),
         ),
         WorkbenchAction.catalog(
           'scm.clearValidation',
           palette: false,
           precondition: (_) {
-            final view = scm.panelKey.currentState;
+            final view = scm.commandTarget;
             return view != null && view.inputHasFocus && view.hasValidation;
           },
-          run: (_, _) => scm.panelKey.currentState?.clearValidation(),
+          run: (_, _) => scm.commandTarget?.clearValidation(),
         ),
         // Upstream: not while its text has a selection.
         WorkbenchAction.catalog(
           'scm.clearInput',
           palette: false,
           precondition: (_) {
-            final view = scm.panelKey.currentState;
+            final view = scm.commandTarget;
             return view != null &&
                 view.inputHasFocus &&
                 !view.inputHasSelection;
           },
-          run: (_, _) => scm.panelKey.currentState?.clearInput(),
+          run: (_, _) => scm.commandTarget?.clearInput(),
         ),
       ]),
     );
     // The commit input's context keys (scmInput.ts).
     add(
       services.get<ContextKeyService>().addProvider((key) {
-        final view = scm.panelKey.currentState;
+        final view = scm.commandTarget;
         return switch (key) {
           'scmRepository' => view?.inputHasFocus ?? false,
           'scmInputHasValidationMessage' => view?.hasValidation ?? false,

@@ -10294,6 +10294,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get generalSettingsComposerSendCmdEnter => '⌘Enter';
 
   @override
+  String get generalSettingsScmViewStyle => 'Source Control view';
+
+  @override
+  String get generalSettingsScmViewStyleDescription =>
+      'Choose the layout the Source Control view opens with: the Git log (JetBrains) or the Changes and Graph panes (VS Code).';
+
+  @override
+  String get generalSettingsScmViewJetbrains => 'JetBrains';
+
+  @override
+  String get generalSettingsScmViewVscode => 'VS Code';
+
+  @override
   String get generalSettingsComposerPolish => 'Enhance Prompt button';
 
   @override

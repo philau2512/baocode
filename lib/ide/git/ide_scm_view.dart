@@ -76,6 +76,7 @@ import 'ide_git_log_view.dart';
 import 'ide_git_ref_labels.dart';
 import 'scm_host.dart';
 import 'scm_tree.dart';
+import 'scm_view_style.dart';
 
 /// What the Source Control view keeps while another view shows: the
 /// commit message, which panes, groups and commits are open, and the
@@ -656,7 +657,8 @@ final class _ScmRows {
 }
 
 class IdeScmViewState extends State<IdeScmView>
-    with IdeKeyboardList<IdeScmView> {
+    with IdeKeyboardList<IdeScmView>
+    implements IdeScmCommandTarget {
   final FocusNode _inputFocus = FocusNode(debugLabel: 'scm input');
   final FocusNode _listFocus = FocusNode(debugLabel: 'scm list');
   final ScrollController _changesScroll = SmoothScrollController();
@@ -959,9 +961,11 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// Whether a commit message input has the keyboard (upstream
   /// `scmRepository`, which its editor sets).
+  @override
   bool get inputHasFocus => _inputRepository != null;
 
   /// `scmInputHasValidationMessage`: the focused input's.
+  @override
   bool get hasValidation => switch (_inputRepository) {
     final git? => _validationOf(git) != null,
     null => _validation != null,
@@ -969,6 +973,7 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// Whether the input's text has a selection (its
   /// `editorHasSelection`).
+  @override
   bool get inputHasSelection {
     final selection = _session.message.selection;
     return selection.isValid && !selection.isCollapsed;
@@ -976,30 +981,37 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// `scm.acceptInput`: the Git repository's `git.commit`, of the input
   /// with the keyboard.
+  @override
   Future<void> commit() => _commit(repo: _inputRepository);
 
   /// `git.fetch` (Git: Fetch): every remote of the repository shown.
+  @override
   Future<void> fetch() async {
     final git = _git;
     if (git != null) await _run(git.fetch);
   }
 
   /// `git.fetchAll` (Git: Fetch From All Remotes).
+  @override
   Future<void> fetchAll() => _fetchAll();
 
   /// `git.pull` (Git: Pull): pulls the repository shown.
+  @override
   Future<void> pull() => _pull();
 
   /// `git.push` (Git: Push): pushes the repository shown.
+  @override
   Future<void> push() => _push();
 
   /// `scm.clearInput`.
+  @override
   void clearInput() => switch (_inputRepository) {
     final git? => _sessionOf(git).message.clear(),
     null => _session.message.clear(),
   };
 
   /// `scm.clearValidation`.
+  @override
   void clearValidation() {
     final git = _inputRepository ?? _git;
     if (git != null && _validationOf(git) != null) _setValidation(git, null);
@@ -1007,6 +1019,7 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// `workbench.scm.focus` (upstream `SCMViewPane.focus`): the input (the
   /// shown repository's), or the list where a row is selected.
+  @override
   void focus() => switch ((_selected, _git)) {
     (null, final git?) => _inputFocusOf(git).requestFocus(),
     (null, null) => _inputFocus.requestFocus(),
