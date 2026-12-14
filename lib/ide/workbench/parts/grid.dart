@@ -226,13 +226,13 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
   /// place, beside the side bar if that shows, the panel below the two.
   /// [statusChanges]: what changes the status bar.
   Widget _split(BuildContext context, WorkbenchServices services, Size size) {
-    // The activity bar's room: its lane at the right the half gap the card
-    // after it keeps, so the card is against it, its items as far from
-    // either side.
-    final bar = IdeModernUI.activityBarWidth - WorkbenchStyle.gap / 2;
+    // The activity bar lies along the top (Cursor's): it takes a lane of
+    // height above the parts, not a column of width, so they span the full
+    // room across.
+    final barHeight = IdeModernUI.activityBarHeight;
     // The editor hidden, the chat is sized as though it were there: dragged
     // back, the editor comes out where the pointer is.
-    final room = size.width - bar;
+    final room = size.width;
     _noteRoom((
       both: IdeColumns.roomForBoth(room),
       sides: IdeColumns.roomForSides(room),
@@ -357,93 +357,98 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
     return Stack(
       children: [
         Positioned.fill(
-          child: Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // The status bar under all but the chat, which has its own
-              // row there (its branch, then the bar's right items), as in
-              // the agents' window.
+              // The activity bar along the top, across the whole workbench
+              // (VS Code's `top`): the side bar, editor and chat below it.
+              KeyedSubtree(
+                key: const ValueKey('ide-activity-bar'),
+                child: ActivityBarPart(
+                  sidebarShowing: sidebarVisible,
+                  sidebarWidth: columns.sidebar,
+                ),
+              ),
               Expanded(
-                child: Column(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // The status bar under all but the chat, which has its own
+                    // row there (its branch, then the bar's right items), as
+                    // in the agents' window.
                     Expanded(
-                      child: Row(
+                      child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SizedBox(
-                            width: bar,
-                            child: OverflowBox(
-                              alignment: Alignment.centerLeft,
-                              minWidth: IdeModernUI.activityBarWidth,
-                              maxWidth: IdeModernUI.activityBarWidth,
-                              child: KeyedSubtree(
-                                key: const ValueKey('ide-activity-bar'),
-                                child: ActivityBarPart(
-                                  sidebarShowing: sidebarVisible,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (!editorHidden && sidebarVisible && !gitLog)
-                            sidebar,
                           Expanded(
-                            key: const ValueKey('ide-editor-column'),
-                            child: _editorColumn(
-                              size.height - IdeStatusBar.height,
-                              inPlace: gitLog
-                                  ? KeyedSubtree(
-                                      key: _sidebarKey,
-                                      child: SideBarPart(
-                                        options: widget.options,
-                                        border: false,
-                                      ),
-                                    )
-                                  : !editorHidden
-                                  ? null
-                                  : sidebarVisible
-                                  ? Stack(
-                                      children: [
-                                        Positioned.fill(
-                                          child: Row(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.stretch,
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (!editorHidden && sidebarVisible && !gitLog)
+                                  sidebar,
+                                Expanded(
+                                  key: const ValueKey('ide-editor-column'),
+                                  child: _editorColumn(
+                                    size.height -
+                                        IdeStatusBar.height -
+                                        barHeight,
+                                    inPlace: gitLog
+                                        ? KeyedSubtree(
+                                            key: _sidebarKey,
+                                            child: SideBarPart(
+                                              options: widget.options,
+                                              border: false,
+                                            ),
+                                          )
+                                        : !editorHidden
+                                        ? null
+                                        : sidebarVisible
+                                        ? Stack(
                                             children: [
-                                              sidebar,
-                                              Expanded(child: chat),
+                                              Positioned.fill(
+                                                child: Row(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment
+                                                          .stretch,
+                                                  children: [
+                                                    sidebar,
+                                                    Expanded(child: chat),
+                                                  ],
+                                                ),
+                                              ),
+                                              positionedSash(
+                                                columns.sidebar,
+                                                room,
+                                                sidebarSash,
+                                              ),
                                             ],
-                                          ),
-                                        ),
-                                        positionedSash(
-                                          columns.sidebar,
-                                          room,
-                                          sidebarSash,
-                                        ),
-                                      ],
-                                    )
-                                  : chat,
+                                          )
+                                        : chat,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                          statusBar,
                         ],
                       ),
                     ),
-                    statusBar,
+                    if (!editorHidden)
+                      _chatSlot(columns.chat, trailing: statusTrailing),
                   ],
                 ),
               ),
-              if (!editorHidden)
-                _chatSlot(columns.chat, trailing: statusTrailing),
             ],
           ),
         ),
         if (!editorHidden && !gitLog)
-          positionedSash(bar + columns.sidebar, size.width, sidebarSash),
+          positionedSash(columns.sidebar, size.width, sidebarSash),
         if (!editorHidden && (chatVisible || _chatSashDragging))
           positionedSash(size.width - columns.chat, size.width, chatSash)
         else if (editorHidden && !sidebarVisible)
-          // The chat maximized: its sash is by the activity bar, and
+          // The chat maximized: its sash is at the window's left edge, and
           // dragged back, the editor comes out.
-          positionedSash(bar, size.width, chatSash),
+          positionedSash(0, size.width, chatSash),
       ],
     );
   }

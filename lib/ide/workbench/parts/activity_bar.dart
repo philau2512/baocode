@@ -20,11 +20,19 @@ import '../style.dart';
 import '../views.dart';
 
 class ActivityBarPart extends StatelessWidget {
-  const ActivityBarPart({super.key, required this.sidebarShowing});
+  const ActivityBarPart({
+    super.key,
+    required this.sidebarShowing,
+    required this.sidebarWidth,
+  });
 
   /// Whether the side bar shows (its view's item is selected): not where
   /// it gave way to the chat.
   final bool sidebarShowing;
+
+  /// The side bar's room across: the icons center over it (Cursor's), so
+  /// they never reach into the editor; 0 when the side bar is hidden.
+  final double sidebarWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -107,34 +115,51 @@ class ActivityBarPart extends StatelessWidget {
         keys.titleWithKeybinding(l10n.extTitle, 'workbench.view.extensions'),
       ),
     ];
-    // Settings at its foot, as upstream's Manage gear: the chat's sidebar
-    // has them, the IDE had no way to them but the palette.
+    // Settings at its right end, as upstream's Manage gear: the chat's
+    // sidebar has them, the IDE had no way to them but the palette.
     final settings = environment.hostCommand(openSettingsCommandId);
     return SizedBox(
-      width: IdeModernUI.activityBarWidth,
-      // On the window's color, beside the cards; not islands, a part of
-      // its own, its line beside the side bar.
+      height: IdeModernUI.activityBarHeight,
+      // On the window's color, above the cards; not islands, a part of
+      // its own, its line under the side bar.
       child: IdePart(
         color: WorkbenchStyle.islands
             ? null
             : IdeModernUI.activityBarBackground,
         border: WorkbenchStyle.islands
             ? null
-            : Border(right: IdePart.side('activityBar.border')),
+            : Border(bottom: IdePart.side('activityBar.border')),
         child: Padding(
-          // Half the lane above and below; the items centered across.
+          // Half the lane before and after; the items centered down.
           padding: const EdgeInsets.symmetric(
-            vertical: IdeModernUI.activityLane / 2,
+            horizontal: IdeModernUI.activityLane / 2,
           ),
-          child: Column(
+          child: Row(
             children: [
-              for (final (index, item) in items.indexed) ...[
-                if (index > 0)
-                  const SizedBox(height: IdeModernUI.activityItemGap),
-                item,
-              ],
-              if (settings != null) ...[
-                const Spacer(),
+              // The view icons centered over the side bar's room (Cursor's),
+              // so they never reach across into the editor; hidden, they
+              // gather at the window's left edge. The Settings gear stays at
+              // the bar's right end.
+              SizedBox(
+                width: sidebarWidth > 0 ? sidebarWidth : null,
+                child: Row(
+                  mainAxisSize: sidebarWidth > 0
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
+                  mainAxisAlignment: sidebarWidth > 0
+                      ? MainAxisAlignment.center
+                      : MainAxisAlignment.start,
+                  children: [
+                    for (final (index, item) in items.indexed) ...[
+                      if (index > 0)
+                        const SizedBox(width: IdeModernUI.activityItemGap),
+                      item,
+                    ],
+                  ],
+                ),
+              ),
+              const Spacer(),
+              if (settings != null)
                 _ActivityItem(
                   key: const ValueKey('ide.activity.settings'),
                   icon: Codicons.settingsGear,
@@ -145,7 +170,6 @@ class ActivityBarPart extends StatelessWidget {
                   selected: false,
                   onTap: settings.run,
                 ),
-              ],
             ],
           ),
         ),
@@ -184,7 +208,7 @@ class _ActivityItemState extends State<_ActivityItem> {
   @override
   Widget build(BuildContext context) => IdeHover(
     message: widget.label,
-    position: IdeHoverPosition.right,
+    position: IdeHoverPosition.below,
     pointer: true,
     child: Semantics(
       button: true,
@@ -204,8 +228,8 @@ class _ActivityItemState extends State<_ActivityItem> {
                 Center(child: _icon()),
                 if (widget.badge case final count? when count > 0)
                   Positioned(
-                    top: 18,
-                    right: 3,
+                    top: 14,
+                    right: 2,
                     child: Container(
                       constraints: const BoxConstraints(minWidth: 16),
                       height: 16,

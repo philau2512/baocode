@@ -1259,10 +1259,15 @@ class IdeScmViewState extends State<IdeScmView>
   /// [row]'s height in the list when it has its own (a commit box's);
   /// null for the rows'.
   double? _extentOf(_ScmRow row) => switch (row) {
+    // Its header is two rows: the name, and its actions centered under it.
+    _RepositoryRow() => _repositoryRowExtent,
     _CommitBoxRow(:final repo) =>
       _commitBoxHeights[repo.service.root] ?? _commitBoxHeight,
     _ => null,
   };
+
+  /// A repository header's height: the name's row and its actions' row.
+  static const _repositoryRowExtent = IdeListColors.rowHeight * 2;
 
   /// A commit box's height until it is measured: the input of one line
   /// and the action button.
@@ -2276,6 +2281,8 @@ class IdeScmViewState extends State<IdeScmView>
     final l10n = context.l10n;
     return IdeListRow(
       key: ValueKey(key),
+      // Its header is two rows: the name, and its actions centered under it.
+      height: _repositoryRowExtent,
       selected: _isSelected(key),
       focusedItem: _selected == key,
       focused: _listFocus.hasFocus,
@@ -2293,62 +2300,83 @@ class IdeScmViewState extends State<IdeScmView>
       tooltip: root,
       builder: (context, hovered) => Padding(
         padding: const EdgeInsets.only(left: 8, right: 12),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
             SizedBox(
-              width: 22,
-              child: Transform.translate(
-                offset: const Offset(3, 0),
-                child: Icon(
-                  collapsed ? Codicons.chevronRight : Codicons.chevronDown,
-                  size: 16,
-                  color: themeColors['sideBar.foreground'],
-                ),
-              ),
-            ),
-            // The name, then its branch, cut short in turn when there is
-            // no room.
-            Expanded(
+              height: IdeListColors.rowHeight,
               child: Row(
                 children: [
-                  Flexible(
-                    child: Text(
-                      hostBasename(root),
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
+                  SizedBox(
+                    width: 22,
+                    child: Transform.translate(
+                      offset: const Offset(3, 0),
+                      child: Icon(
+                        collapsed
+                            ? Codicons.chevronRight
+                            : Codicons.chevronDown,
+                        size: 16,
+                        color: themeColors['sideBar.foreground'],
                       ),
                     ),
                   ),
-                  if (git.state case final state?)
-                    if (_headLabel(state) case final label?)
-                      Flexible(child: _RepositoryBranch(label)),
+                  // The name, then its branch, cut short in turn when there
+                  // is no room.
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            hostBasename(root),
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        if (git.state case final state?)
+                          if (_headLabel(state) case final label?)
+                            Flexible(child: _RepositoryBranch(label)),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
-            _InlineAction(
-              icon: Codicons.check,
-              tooltip: _withCommitKeys(l10n.scmCommit),
-              onPressed: () => unawaited(_commit(repo: git)),
-            ),
-            _InlineAction(
-              icon: Codicons.repoFetch,
-              tooltip: l10n.scmFetch,
-              onPressed: () => unawaited(_run(git.fetch)),
-            ),
-            _InlineAction(
-              icon: Codicons.refresh,
-              tooltip: l10n.commonRefresh,
-              onPressed: () => unawaited(_run(git.refresh)),
-            ),
-            _InlineAction(
-              icon: Codicons.ellipsis,
-              tooltip: l10n.commonMoreActions,
-              onPressed: () => unawaited(
-                _repositoryMenu(git, Offset.zero, _rowEndAnchor(context)),
+            // The actions on their own row, centered (as Cursor), so a long
+            // name no longer crowds them out.
+            SizedBox(
+              height: IdeListColors.rowHeight,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _InlineAction(
+                    icon: Codicons.check,
+                    tooltip: _withCommitKeys(l10n.scmCommit),
+                    onPressed: () => unawaited(_commit(repo: git)),
+                  ),
+                  _InlineAction(
+                    icon: Codicons.repoFetch,
+                    tooltip: l10n.scmFetch,
+                    onPressed: () => unawaited(_run(git.fetch)),
+                  ),
+                  _InlineAction(
+                    icon: Codicons.refresh,
+                    tooltip: l10n.commonRefresh,
+                    onPressed: () => unawaited(_run(git.refresh)),
+                  ),
+                  _InlineAction(
+                    icon: Codicons.ellipsis,
+                    tooltip: l10n.commonMoreActions,
+                    onPressed: () => unawaited(
+                      _repositoryMenu(git, Offset.zero, _rowEndAnchor(context)),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
