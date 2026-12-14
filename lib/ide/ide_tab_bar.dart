@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -6,6 +8,7 @@ import '../chat/composer/file_drag.dart';
 import '../chat/widgets/inline_rename_field.dart';
 import '../keybindings/keybinding_service.dart';
 import '../l10n/l10n.dart';
+import '../theme/code_font.dart';
 import '../theme/codicons.dart';
 import '../theme/material_file_icons.dart';
 import '../theme/workbench_theme.dart' show themeColors;
@@ -568,12 +571,18 @@ class _Tab extends StatelessWidget {
         decorationColor: decoration?.color,
       ),
       trailing: switch (decoration?.letter) {
-        final letter? => Text(
-          letter,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: decoration?.color,
+        final letter? => ListenableBuilder(
+          listenable: Listenable.merge([
+            CodeFont.explorerSize,
+            CodeFont.chatFontSize,
+          ]),
+          builder: (context, _) => Text(
+            letter,
+            style: TextStyle(
+              fontSize: math.max(9.5, CodeFont.explorerFontSize - 1.5),
+              fontWeight: FontWeight.w600,
+              color: decoration?.color,
+            ),
           ),
         ),
         null => null,
@@ -790,7 +799,15 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
   bool _closeHover = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      CodeFont.explorerSize,
+      CodeFont.chatFontSize,
+    ]),
+    builder: (context, _) => _buildTab(context),
+  );
+
+  Widget _buildTab(BuildContext context) {
     final active = widget.active;
     final mark = widget.mark;
     final onClose = widget.onClose;
@@ -822,9 +839,11 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
     final padding = small ? 8.0 : IdeEditorTab.padding;
     final iconSize = small ? 14.0 : IdeEditorTab.iconSize;
     final gap = small ? 5.0 : IdeEditorTab.gap;
-    final labelStyle = small
-        ? IdeEditorTab.labelStyleBase.copyWith(fontSize: 12)
-        : IdeEditorTab.labelStyleBase;
+    final baseSize = CodeFont.explorerFontSize;
+    final labelStyle = TextStyle(
+      fontSize: small ? math.max(10.0, baseSize - 1.0) : baseSize,
+    );
+    final descriptionSize = math.max(9.5, baseSize - 1.5);
     final closeSize = small ? 18.0 : 22.0;
     Widget tab = MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -927,7 +946,7 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
                                       color: foreground.withValues(
                                         alpha: foreground.a * .7,
                                       ),
-                                      fontSize: 11,
+                                      fontSize: descriptionSize,
                                       decoration: TextDecoration.none,
                                     ),
                                   ),

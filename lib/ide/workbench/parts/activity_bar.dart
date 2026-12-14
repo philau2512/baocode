@@ -122,34 +122,61 @@ class ActivityBarPart extends StatelessWidget {
             ? null
             : Border(bottom: IdePart.side('activityBar.border')),
         child: Padding(
-          // Half the lane before and after; the items centered down.
+          // Half the lane before and after; the items centered in the bar.
           padding: const EdgeInsets.symmetric(
             horizontal: IdeModernUI.activityLane / 2,
           ),
-          child: Row(
-            children: [
-              // The view icons at the bar's left (Kairo's), directly above
-              // the side bar's title, so the two read as one header rather
-              // than a floating row. The Settings gear stays at the right
-              // end.
-              for (final (index, item) in items.indexed) ...[
-                if (index > 0)
-                  const SizedBox(width: IdeModernUI.activityItemGap),
-                item,
-              ],
-              const Spacer(),
-              if (settings != null)
-                _ActivityItem(
-                  key: const ValueKey('ide.activity.settings'),
-                  icon: Codicons.settingsGear,
-                  label: keys.titleWithKeybinding(
-                    l10n.settingsTitle,
-                    openSettingsCommandId,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final itemsWidth =
+                  items.length * IdeModernUI.activityItemSize +
+                  (items.length > 1
+                      ? (items.length - 1) * IdeModernUI.activityItemGap
+                      : 0);
+              const settingsReserve = IdeModernUI.activityItemSize + 4;
+              // Keep the view icons dead-center in the sidebar when wide
+              // enough to balance the trailing settings gear.
+              final balanceSettings =
+                  settings != null &&
+                  constraints.maxWidth >= itemsWidth + settingsReserve * 2;
+              return Row(
+                children: [
+                  if (balanceSettings) const SizedBox(width: settingsReserve),
+                  Expanded(
+                    child: Center(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final (index, item) in items.indexed) ...[
+                              if (index > 0)
+                                const SizedBox(
+                                  width: IdeModernUI.activityItemGap,
+                                ),
+                              item,
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  selected: false,
-                  onTap: settings.run,
-                ),
-            ],
+                  if (settings != null) ...[
+                    const SizedBox(width: 4),
+                    _ActivityItem(
+                      key: const ValueKey('ide.activity.settings'),
+                      icon: Codicons.settingsGear,
+                      label: keys.titleWithKeybinding(
+                        l10n.settingsTitle,
+                        openSettingsCommandId,
+                      ),
+                      selected: false,
+                      onTap: settings.run,
+                    ),
+                  ],
+                ],
+              );
+            },
           ),
         ),
       ),
