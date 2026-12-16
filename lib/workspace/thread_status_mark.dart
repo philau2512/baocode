@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/app_theme.dart' show AppColors;
+import '../theme/theme_surface_style.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import 'workspace.dart';
 
@@ -32,16 +33,26 @@ class ThreadStatusMark extends StatelessWidget {
   final ThreadStatus status;
 
   @override
-  Widget build(BuildContext context) => switch (status) {
-    ThreadStatus.running => _dot(AppColors.accent),
-    ThreadStatus.needsInput => _dot(themeColors['list.warningForeground']),
-    ThreadStatus.unread => _dot(AppColors.accent),
-    ThreadStatus.idle => const SizedBox.shrink(),
-  };
+  Widget build(BuildContext context) {
+    final style = ThemeSurfaceStyle.current;
+    return switch (status) {
+      ThreadStatus.running => _dot(AppColors.accent),
+      ThreadStatus.needsInput => _dot(
+        themeColors['list.warningForeground'],
+        glow: style?.statusWarnGlowColor,
+      ),
+      ThreadStatus.unread => _dot(AppColors.accent),
+      ThreadStatus.idle => const SizedBox.shrink(),
+    };
+  }
 
-  static Widget _dot(Color color) => Container(
+  static Widget _dot(Color color, {Color? glow}) => Container(
     width: 7,
     height: 7,
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      boxShadow: glow == null ? null : [BoxShadow(color: glow, blurRadius: 6)],
+    ),
   );
 }

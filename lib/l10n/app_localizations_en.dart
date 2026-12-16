@@ -10741,6 +10741,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stashSortManual => 'Custom (drag to order)';
 
   @override
+  String get stashGroupingDefault => 'Default';
+
+  @override
   String get stashSortUpdated => 'Last edited';
 
   @override

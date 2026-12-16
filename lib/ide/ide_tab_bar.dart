@@ -11,6 +11,8 @@ import '../l10n/l10n.dart';
 import '../theme/code_font.dart';
 import '../theme/codicons.dart';
 import '../theme/material_file_icons.dart';
+import '../theme/theme_optical_widgets.dart';
+import '../theme/theme_surface_style.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import '../workspace/islands.dart';
 import '../workspace/window_controls.dart';
@@ -799,6 +801,13 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
   bool _closeHover = false;
 
   @override
+  void deactivate() {
+    _hover = false;
+    _closeHover = false;
+    super.deactivate();
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
       CodeFont.explorerSize,
@@ -813,6 +822,7 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
     final onClose = widget.onClose;
     final showClose = _hover || (active && mark == null);
     final colors = themeColors;
+    final style = ThemeSurfaceStyle.current;
     // The active tab is selected: hovering it changes nothing.
     final hovered = _hover && !active;
     // Over a card: a browser's tab, the one in front of the card's color.
@@ -878,13 +888,40 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
                 ? null
                 // As a panel's views ([IslandSegment]).
                 : flat
-                ? BoxDecoration(
-                    color: Islands.segmentFill(
-                      selected: active,
-                      hovered: hovered,
-                    ),
-                    borderRadius: BorderRadius.circular(Islands.controlRadius),
-                  )
+                ? style != null
+                      ? BoxDecoration(
+                          gradient: active
+                              ? LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    style.activeTabTop,
+                                    style.activeTabBottom,
+                                  ],
+                                )
+                              : hovered
+                              ? LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    style.rowHoverTop,
+                                    style.rowHoverBottom,
+                                  ],
+                                )
+                              : null,
+                          borderRadius: BorderRadius.circular(
+                            Islands.controlRadius,
+                          ),
+                        )
+                      : BoxDecoration(
+                          color: Islands.segmentFill(
+                            selected: active,
+                            hovered: hovered,
+                          ),
+                          borderRadius: BorderRadius.circular(
+                            Islands.controlRadius,
+                          ),
+                        )
                 : BoxDecoration(
                     // The active tab in the editor's own color (by default),
                     // merging with it.
@@ -1003,21 +1040,35 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
         ),
       ),
     );
+    if (flat && style != null) {
+      tab = OpticalHoverRim(
+        scale: SpecularScale.compact,
+        borderRadius: BorderRadius.circular(Islands.controlRadius),
+        selected: active,
+        showStaticRim: active,
+        showInnerTopHighlight: active || hovered,
+        outsetShadows: active ? style.elev1Shadows : null,
+        child: tab,
+      );
+    }
     if (island != null) {
       final atStart = IslandTabStart.of(context);
       tab = IslandCornerClaim(
         claim: atStart && active,
-        child: CustomPaint(
-          painter: active
-              ? IslandTabShape(
-                  fill: island,
-                  line: Islands.border,
-                  overhang: 0,
-                  // The first, flush with the card's edge: straight down
-                  // into it there.
-                  flareLeft: !atStart,
-                )
-              : null,
+        child: IslandActiveTabPaint(
+          active: active,
+          fill: style != null ? style.cardFrostedTop : island,
+          line: style?.tabActiveRimTop ?? Islands.border,
+          lineBottom: style?.tabActiveRimBottom,
+          overhang: 0,
+          // The first, flush with the card's edge: straight down
+          // into it there.
+          flareLeft: !atStart,
+          topGlowCore: style?.tabTopGlowCore,
+          topGlowFlank: style?.tabTopGlowFlank,
+          topAuraColor: style?.cardTopAuraColor,
+          specularPeak: style?.specularPeakColor,
+          specularMid: style?.specularMidColor,
           child: tab,
         ),
       );

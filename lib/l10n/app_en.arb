@@ -7581,6 +7581,10 @@
   "@stashSortManual": {
     "description": "Sort option: the order the user dragged the stashes in."
   },
+  "stashGroupingDefault": "Default",
+  "@stashGroupingDefault": {
+    "description": "Grouping option in the stash panel sidebar: flat default list with drag ordering."
+  },
   "stashSortUpdated": "Last edited",
   "@stashSortUpdated": {
     "description": "Sort option: the last edited stash first."
