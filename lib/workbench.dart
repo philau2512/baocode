@@ -146,6 +146,7 @@ import 'remote/remote_customization_disk.dart';
 import 'remote/remote_files.dart';
 import 'remote/remote_host_dialog.dart';
 import 'remote/remote_host_settings.dart';
+import 'remote_mcp/remote_mcp_service.dart';
 import 'remote/remote_location.dart';
 import 'remote/remote_status.dart';
 import 'remote/ssh_host.dart';
@@ -286,6 +287,10 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   /// window again: only the columns are laid out anew, the sidebar and the
   /// chat as they were (built again each move, they would lag the pointer).
   final ValueNotifier<double> _width = ValueNotifier(260);
+  late final RemoteMcpService _remoteMcp = RemoteMcpService(
+    settings: widget.settings?.files?.settings,
+    onOpenThread: _openNotifiedAgent,
+  );
 
   /// Of the window, from the last layout.
   double _windowWidth = double.infinity;
@@ -1083,6 +1088,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
 
   @override
   void dispose() {
+    _remoteMcp.dispose();
     _sessionLinks.dispose();
     ChannelGate.current?.removeListener(_channelGateChanged);
     for (final edits in _ideAgentEdits.values) {
@@ -3816,6 +3822,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
           : null,
       pinned: _pinned,
       onTogglePin: _setPinned,
+      remoteMcp: _remoteMcp,
       reloadChat: switch (agent ?? _workspace.current) {
         final thread? when !ide && _reloadable(thread) => _reloadButton(thread),
         _ => null,
