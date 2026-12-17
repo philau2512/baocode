@@ -28,8 +28,8 @@ final class _AppColorsCache {
       textMuted = colors['descriptionForeground'],
       textFaint = colors['disabledForeground'],
       accent = _resolveAccent(colors),
-      inlineCode = colors['textPreformat.foreground'],
-      inlineCodeBackground = colors['textPreformat.background'],
+      inlineCode = _inlineCode(colors),
+      inlineCodeBackground = _inlineCodeBackground(colors),
       added = colors['gitDecoration.addedResourceForeground'],
       addedBackground = _firstColor(colors, const [
         'diffEditor.insertedLineBackground',
@@ -115,6 +115,24 @@ final class _AppColorsCache {
     }
     return const Color(0x00000000);
   }
+
+  /// Whether [colors] is a dark theme carrying the registry's drab stock
+  /// inline code (Dark Modern's `#D0D0D0` on gray, or none at all): the
+  /// chat renders that as Bao Dark's yellow on transparent instead.
+  static bool _isStockInlineCode(WorkbenchColors colors) =>
+      colors.dark &&
+      (colors['textPreformat.foreground'] == const Color(0xFFD0D0D0) ||
+          !colors.theme.defines('textPreformat.foreground'));
+
+  static Color _inlineCode(WorkbenchColors colors) =>
+      _isStockInlineCode(colors)
+      ? const Color(0xFFE5C07B)
+      : colors['textPreformat.foreground'];
+
+  static Color _inlineCodeBackground(WorkbenchColors colors) =>
+      _isStockInlineCode(colors)
+      ? const Color(0x00000000)
+      : colors['textPreformat.background'];
 
   static Color _resolveAccent(WorkbenchColors colors) {
     for (final id in const ['textLink.foreground', 'focusBorder']) {
@@ -285,12 +303,12 @@ abstract final class AppColors {
   /// Claude's terracotta: its spark while it thinks. Not the theme's.
   static const claude = Color(0xFFD97857);
 
-  /// `textPreformat.foreground`.
+  /// `textPreformat.foreground`; a dark theme's stock drab one (Dark
+  /// Modern's gray, or none) shows as Bao Dark's yellow instead.
   static Color get inlineCode => _snap.inlineCode;
 
-  /// `textPreformat.background`. See-through in the default themes: a
-  /// selection is painted under the text, and shows through it as on the
-  /// web.
+  /// `textPreformat.background`; transparent where [inlineCode] goes
+  /// yellow, so the yellow reads as on the web, without the gray box.
   static Color get inlineCodeBackground => _snap.inlineCodeBackground;
 
   /// Selected text's background: `editor.selectionBackground`, see-through
