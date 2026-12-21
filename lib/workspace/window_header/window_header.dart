@@ -19,9 +19,12 @@ import '../../keybindings/default_keybindings.dart'
     show openSettingsCommandId, toggleAutoSaveCommandId;
 import '../../keybindings/window_keybindings.dart' show WindowCommandIds;
 import '../../l10n/l10n.dart';
+import '../../remote_mcp/remote_mcp_popover.dart';
+import '../../remote_mcp/remote_mcp_service.dart';
 import '../../sidebar/sidebar.dart';
 import '../../theme/codicons.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/theme_surface_style.dart';
 import '../back_to_chat_button.dart';
 import '../chat_terminal.dart';
 import '../islands.dart';
@@ -84,9 +87,11 @@ class WindowHeader extends StatefulWidget {
     this.compact = false,
     this.title,
     this.settingsShown = false,
+    this.remoteMcp,
   });
 
   final Workspace workspace;
+  final RemoteMcpService? remoteMcp;
 
   /// The project the session works in, for opening it in an editor; null
   /// before there is one.
@@ -234,6 +239,7 @@ class _WindowHeaderState extends State<WindowHeader> {
   final _pin = GlobalKey(debugLabel: 'header pin');
   final _terminal = GlobalKey(debugLabel: 'header terminal');
   final _sidePanel = GlobalKey(debugLabel: 'header side panel');
+  final _remoteMcp = GlobalKey(debugLabel: 'header remote mcp');
   final _open = GlobalKey(debugLabel: 'header open in editor');
   final _back = GlobalKey(debugLabel: 'header back to chat');
   final _center = GlobalKey(debugLabel: 'header command center');
@@ -308,8 +314,17 @@ class _WindowHeaderState extends State<WindowHeader> {
         },
       },
     );
+    final transparentOptical =
+        !ide &&
+        ThemeSurfaceStyle.current != null &&
+        (title == null || Islands.on(context));
     return Material(
-      color: ide
+      type: transparentOptical
+          ? MaterialType.transparency
+          : MaterialType.canvas,
+      color: transparentOptical
+          ? null
+          : ide
           ? IdeModernUI.shell
           : title != null && !Islands.on(context)
           ? AppColors.conversationSurface
@@ -487,6 +502,18 @@ class _WindowHeaderState extends State<WindowHeader> {
           ),
         ),
       ),
+    if (widget.remoteMcp case final remoteMcp?)
+      KeyedSubtree(
+        key: _remoteMcp,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          child: RemoteMcpButton(
+            workspace: widget.workspace,
+            service: remoteMcp,
+            activeProject: widget.project,
+          ),
+        ),
+      ),
     const SizedBox(width: 2),
     KeyedSubtree(
       key: _pin,
@@ -542,6 +569,7 @@ class _WindowHeaderState extends State<WindowHeader> {
         _chat,
         _terminal,
         _sidePanel,
+        _remoteMcp,
         _pin,
         _open,
         _back,

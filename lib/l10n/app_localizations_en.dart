@@ -10304,6 +10304,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Choose the layout the Source Control view opens with: the Git log (JetBrains) or the Changes and Graph panes (VS Code).';
 
   @override
+  String get generalSettingsReviewAutoAdvance =>
+      'Move to the next file after Keep or Undo';
+
+  @override
+  String get generalSettingsReviewAutoAdvanceDescription =>
+      'When you keep or undo a file\'s agent changes, open the next file that still has changes pending. Turn it off to stay on the file you just handled instead of jumping ahead.';
+
+  @override
   String get generalSettingsScmViewJetbrains => 'JetBrains';
 
   @override
@@ -10731,6 +10739,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get stashSortManual => 'Custom (drag to order)';
+
+  @override
+  String get stashGroupingDefault => 'Default';
 
   @override
   String get stashSortUpdated => 'Last edited';

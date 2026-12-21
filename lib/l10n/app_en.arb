@@ -7313,6 +7313,8 @@
   "generalSettingsComposerSendCmdEnter": "⌘Enter",
   "generalSettingsScmViewStyle": "Source Control view",
   "generalSettingsScmViewStyleDescription": "Choose the layout the Source Control view opens with: the Git log (JetBrains) or the Changes and Graph panes (VS Code).",
+  "generalSettingsReviewAutoAdvance": "Move to the next file after Keep or Undo",
+  "generalSettingsReviewAutoAdvanceDescription": "When you keep or undo a file's agent changes, open the next file that still has changes pending. Turn it off to stay on the file you just handled instead of jumping ahead.",
   "generalSettingsScmViewJetbrains": "JetBrains",
   "generalSettingsScmViewVscode": "VS Code",
   "generalSettingsComposerPolish": "Enhance Prompt button",
@@ -7578,6 +7580,10 @@
   "stashSortManual": "Custom (drag to order)",
   "@stashSortManual": {
     "description": "Sort option: the order the user dragged the stashes in."
+  },
+  "stashGroupingDefault": "Default",
+  "@stashGroupingDefault": {
+    "description": "Grouping option in the stash panel sidebar: flat default list with drag ordering."
   },
   "stashSortUpdated": "Last edited",
   "@stashSortUpdated": {

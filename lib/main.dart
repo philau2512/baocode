@@ -22,6 +22,7 @@ import 'browser/browser_bridge.dart';
 import 'browser/browser_tools.dart' show BrowserHistory;
 import 'chat/composer/composer_files.dart' show ComposerFile, pastedAsPicture;
 import 'chat/chat_width.dart';
+import 'chat/chat_word_wrap.dart';
 import 'chat/reply_scroll.dart';
 import 'chat/edit_detail.dart';
 import 'chat/message_times.dart';
@@ -53,6 +54,7 @@ import 'ide/language_mode.dart';
 import 'ide/lsp/language_features.dart';
 import 'ide/lsp/lsp_process.dart';
 import 'ide/lsp/packs/language_packs.dart';
+import 'ide/review_auto_advance.dart';
 import 'ide/terminal/pty.dart';
 import 'ide/terminal/terminal_clipboard.dart' show TerminalCopyOnSelection;
 import 'ide/terminal/terminal_colors.dart';
@@ -742,6 +744,8 @@ void followSettingsFiles(SettingsFiles files) {
     files.settings,
     () => files.settings[ReplyImageBranding.settingKey],
   );
+  // Whether overflowing code blocks and tables in chat messages wrap.
+  ChatWordWrap.follow(files.settings);
   // Settings → Browser: whether the agents may use the user's browsers,
   // and which one they use.
   BrowserBridge.instance
@@ -779,6 +783,8 @@ void followSettingsFiles(SettingsFiles files) {
   EditorMinimap.follow(files.settings);
   // Whether the explorer compresses single-child folders into one row.
   ExplorerCompactFolders.follow(files.settings);
+  // Whether keeping or undoing a file's agent change opens the next pending.
+  ReviewAutoAdvance.follow(files.settings);
   // Default file character encoding (`files.encoding`) and auto-guessing.
   FileEncodingSettings.follow(files.settings);
   // Whether selecting text in a terminal copies it to the clipboard.

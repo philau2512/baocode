@@ -559,6 +559,7 @@ final class AgyTranslator {
           itemId: id,
           before: editBefore,
           after: editAfter,
+          edits: _editPairs(parameters),
         ),
       );
     }
@@ -853,6 +854,7 @@ final class AgyTranslator {
     required String itemId,
     String? before,
     String? after,
+    List<({String before, String after})>? edits,
   }) async {
     final key = _pathKey(path);
     final fullBefore = await _beforeFiles[key]?.catchError((_) => null);
@@ -867,6 +869,25 @@ final class AgyTranslator {
     final hadExplicitBefore = before != null || payload?.before != null;
     before ??= payload?.before ?? fullBefore;
     after ??= payload?.after ?? fullAfter;
+    // Antigravity's edit_file can carry the change as an Edits[] array whose
+    // nested Target/Replacement the flat original/newContent extraction misses.
+    // With no explicit before, rebuild it from the file as it now is by
+    // reversing those edits, so the diff (and its +N -M tally) reflects the real
+    // change instead of a stale on-disk capture that can over-count (e.g. a
+    // +29 edit reported as +217 -188).
+    if (!hadExplicitBefore && edits != null && fullAfter != null) {
+      final fa = fullAfter.replaceAll('\r\n', '\n');
+      var reconstructed = fa;
+      for (final e in edits.reversed) {
+        final rep = e.after.replaceAll('\r\n', '\n');
+        final tgt = e.before.replaceAll('\r\n', '\n');
+        if (rep.isNotEmpty && reconstructed.contains(rep)) {
+          reconstructed = reconstructed.replaceFirst(rep, tgt);
+        }
+      }
+      before = reconstructed;
+      after = fa;
+    }
     var cleanBefore = before?.replaceAll('\r\n', '\n');
     final cleanAfter = after?.replaceAll('\r\n', '\n');
     if (cleanAfter == null && cleanBefore == null) return;
@@ -899,6 +920,24 @@ final class AgyTranslator {
       cleanAfter ?? '',
       startLine: startLine,
     );
+
+    // The added/removed tally comes from the agent's own edit regions summed
+    // per edit, which is what the review panel measures. This is immune to a
+    // whole-file capture (originalContent / a stale on-disk read) that shares
+    // few lines with the base and over-counts (e.g. +16 -12 for a +4 change, or
+    // +217 -188 for +29). Falls back to the diff above when no regions are known.
+    var added = diffResult.added;
+    var removed = diffResult.removed;
+    if (edits != null) {
+      added = 0;
+      removed = 0;
+      for (final e in edits) {
+        final d = _computeDiff(e.before, e.after);
+        added += d.added;
+        removed += d.removed;
+      }
+    }
+
     emit(
       ItemUpserted(
         nextSeq(),
@@ -909,8 +948,8 @@ final class AgyTranslator {
               ? path.substring(0, path.lastIndexOf(RegExp(r'[/\\]')))
               : '',
           lines: diffResult.lines,
-          added: diffResult.added,
-          removed: diffResult.removed,
+          added: added,
+          removed: removed,
         ),
       ),
     );
@@ -919,8 +958,8 @@ final class AgyTranslator {
         nextSeq(),
         FileChange(
           path: path,
-          added: diffResult.added,
-          removed: diffResult.removed,
+          added: added,
+          removed: removed,
         ),
         turnId: turnId,
         original: before == null
@@ -933,6 +972,30 @@ final class AgyTranslator {
     } else {
       _beforeFiles.remove(key);
     }
+  }
+
+  /// The (before, after) pairs an `edit_file` carries: either a single
+  /// top-level Target/Replacement, or several nested in an `Edits` array.
+  /// Antigravity uses the `Edits` form, which the flat original/newContent
+  /// extraction misses.
+  static List<({String before, String after})>? _editPairs(
+    Map<String, Object?> parameters,
+  ) {
+    final raw = parameters['Edits'] ?? parameters['edits'];
+    if (raw is List) {
+      final pairs = <({String before, String after})>[];
+      for (final e in raw) {
+        if (e is! Map) continue;
+        final t = e['Target'] ?? e['target'];
+        final r = e['Replacement'] ?? e['replacement'];
+        if (t is String && r is String) pairs.add((before: t, after: r));
+      }
+      if (pairs.isNotEmpty) return pairs;
+    }
+    final t = parameters['Target'] ?? parameters['target'];
+    final r = parameters['Replacement'] ?? parameters['replacement'];
+    if (t is String && r is String) return [(before: t, after: r)];
+    return null;
   }
 
   static ({List<DiffLine> lines, int added, int removed, String diff}) _computeDiff(

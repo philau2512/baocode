@@ -7,6 +7,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:bao_agent/bao_agent.dart' show Hunk, diffLines, patchJson;
+
 /// A tool call as agy reported it so far: `tool_call`, then its updates.
 class AcpToolCall {
   AcpToolCall(this.id);
@@ -565,6 +567,23 @@ claudeToolResult(
           ? 0
           : '\n'.allMatches(fileText!.substring(0, at)).length;
       final hunk = _hunk(before, diff.newText, offset);
+      // The patch — and so the +N -M tally the chat shows — is the real line
+      // diff, not one hunk spanning first-to-last change. agy hands the whole
+      // file (or a wide region) whose changes scatter; a single contiguous
+      // hunk counts every line between the first and last change as edited
+      // (+400 -357 for a +48 -5 edit). diffLines keeps unchanged lines as
+      // context, matching what the review measures; the offset places a region
+      // diff at its line in the file.
+      final patch = [
+        for (final h in diffLines(before, diff.newText))
+          Hunk(
+            oldStart: h.oldStart + offset,
+            oldLines: h.oldLines,
+            newStart: h.newStart + offset,
+            newLines: h.newLines,
+            lines: h.lines,
+          ),
+      ];
       return (
         content: 'The file ${diff.path} has been updated successfully.',
         isError: false,
@@ -573,7 +592,7 @@ claudeToolResult(
           'oldString': hunk?.before ?? before,
           'newString': hunk?.after ?? diff.newText,
           if (fileText == diff.newText) 'originalFile': before,
-          'structuredPatch': [?hunk?.patch],
+          'structuredPatch': patchJson(patch),
         },
       );
   }

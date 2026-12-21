@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../theme/theme_surface_style.dart';
 
 /// Claude's spark while it thinks, as Claude Code draws it: a star that
 /// blooms from a dot and folds back (· ✢ ✳ ✶ ✻ ✽ ✻ ✶ ✳ ✢), a shape every
@@ -42,15 +43,70 @@ class ThinkingSpark extends StatefulWidget {
 class _ThinkingSparkState extends State<ThinkingSpark> {
   @override
   Widget build(BuildContext context) {
+    final style = ThemeSurfaceStyle.current;
     return RepaintBoundary(
       child: SizedBox.square(
         dimension: widget.size,
         child: CustomPaint(
-          painter: _SparkPainter(widget.color),
+          painter: style != null
+              ? _DotMatrixSparkPainter(style)
+              : _SparkPainter(widget.color),
         ),
       ),
     );
   }
+}
+
+/// 5x5 diamond micro dot-matrix shown when [ThemeSurfaceStyle] is active.
+class _DotMatrixSparkPainter extends CustomPainter {
+  _DotMatrixSparkPainter(this.style);
+
+  final ThemeSurfaceStyle style;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final side = size.shortestSide;
+    final cell = side / 5.0;
+    final dot = cell * 0.66;
+    final pad = (cell - dot) / 2.0;
+    final center = Offset(size.width / 2, size.height / 2);
+
+    // Subtle soft radial halo behind the center core (same-hue transparent stop).
+    canvas.drawCircle(
+      center,
+      side * 0.46,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            style.sparkOuterColor.withValues(alpha: 0.28),
+            style.sparkOuterColor.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: side * 0.46)),
+    );
+
+    final paint = Paint()..style = PaintingStyle.fill;
+    final colors = [
+      style.sparkCoreColor,
+      style.sparkMidColor,
+      style.sparkOuterColor,
+    ];
+    const stillAlpha = [1.0, 0.78, 0.45];
+    for (var r = 0; r < 5; r++) {
+      for (var c = 0; c < 5; c++) {
+        final dist = (r - 2).abs() + (c - 2).abs();
+        if (dist > 2) continue;
+        paint.color = colors[dist].withValues(alpha: stillAlpha[dist]);
+        final rect = Rect.fromLTWH(c * cell + pad, r * cell + pad, dot, dot);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, Radius.circular(dot * 0.28)),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DotMatrixSparkPainter old) => old.style != style;
 }
 
 class _SparkPainter extends CustomPainter {
