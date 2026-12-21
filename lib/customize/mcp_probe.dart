@@ -113,6 +113,10 @@ const mcpProbeTimeout = Duration(seconds: 60);
 /// This machine's way to ask; null where there is none (the web).
 McpProber? get platformMcpProber => platform.platformMcpProber;
 
+/// A remote [host]'s (`SshHost`) way to ask its MCP servers; null where
+/// there is none (the web).
+McpProber? remoteMcpProber(Object host) => platform.remoteMcpProber(host);
+
 /// [text] with `${VAR}` and `${VAR:-default}` filled in from
 /// [environment], as Claude Code expands an MCP server's command, args,
 /// env, URL and headers.

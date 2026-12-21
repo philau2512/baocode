@@ -93,6 +93,7 @@ class CustomizeView extends StatefulWidget {
     this.titleBarInset = 12,
     this.onOpenFile,
     this.host,
+    this.prober,
     this.showTitleBar = true,
     this.island,
   });
@@ -127,6 +128,9 @@ class CustomizeView extends StatefulWidget {
 
   /// Opens a file in the IDE; none when null.
   final ValueChanged<String>? onOpenFile;
+
+  /// Probes MCP servers on [host] when [store] is remote.
+  final McpProber? prober;
 
   /// Whether its own title bar shows (a Close button and the like); false
   /// where it is a settings page, under the dialog's own.
@@ -197,6 +201,8 @@ class CustomizeViewState extends State<CustomizeView> {
       _open = null;
       _items = null;
       _error = null;
+      _probes.clear();
+      _probing.clear();
       if (oldWidget.kind != widget.kind) _kind = widget.kind;
       unawaited(_load());
     } else if (oldWidget.kind != widget.kind) {
@@ -337,14 +343,19 @@ class CustomizeViewState extends State<CustomizeView> {
   String _probeKey(Customization item) =>
       jsonEncode([item.scope.name, item.name, item.server, _projectPath]);
 
-  /// Whether [item], an MCP server, can be asked: one of this machine's
-  /// with a command or URL (not a claude.ai connector), turned on.
+  McpProber? get _mcpProber {
+    final platform = CustomizeView.mcpProber;
+    if (platform == null) return null;
+    return widget.store.isLocal ? platform : widget.prober;
+  }
+
+  /// Whether [item], an MCP server, can be asked: one with a command or URL
+  /// (not a claude.ai connector), turned on.
   bool _probeable(Customization item) =>
       item.kind == CustomizationKind.mcps &&
       item.server != null &&
       item.enabled != false &&
-      widget.store.isLocal &&
-      CustomizeView.mcpProber != null;
+      _mcpProber != null;
 
   /// Where [item], an MCP server, stands; null for none to show.
   McpProbeResult? _statusOf(Customization item) {
@@ -366,7 +377,7 @@ class CustomizeViewState extends State<CustomizeView> {
 
   /// Asks [item], an MCP server (again, for Test connection).
   Future<void> _probe(Customization item) async {
-    final prober = CustomizeView.mcpProber;
+    final prober = _mcpProber;
     if (prober == null || !_probeable(item)) return;
     final key = _probeKey(item);
     final count = _probing[key] = ++_probeCount;

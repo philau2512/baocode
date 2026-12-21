@@ -45,6 +45,7 @@ import 'chat/widgets/undo_toast.dart';
 import 'customize/customization_store.dart';
 import 'customize/customizations.dart';
 import 'customize/customize_view.dart';
+import 'customize/mcp_probe.dart';
 import 'extensions/theme_extensions.dart';
 import 'ide/editor_minimap_setting.dart';
 import 'ide/editor_word_wrap.dart';
@@ -5089,9 +5090,11 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   /// Customize, in place of the conversations, under the window's title bar.
   Widget _buildCustomize(CustomizationStore store, {required bool showToggle}) {
     // The machine the sidebar is on: a remote host's agents read its own.
-    final host = _workspace.sidebarHost;
-    final projects = _workspace.sidebarProjectsOn(host);
     final project = _paletteProject;
+    final host =
+        _workspace.sidebarHost ??
+        (project == null ? null : RemoteLocation.hostOf(project.path));
+    final projects = _workspace.sidebarProjectsOn(host);
     return CustomizeView(
       key: _customizeKey,
       store: host == null
@@ -5100,6 +5103,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
               disk: RemoteCustomizationDisk(SshHosts.instance[host]),
             ),
       host: host == null ? null : _workspace.hostLabel(host),
+      prober: host == null ? null : remoteMcpProber(SshHosts.instance[host]),
       projects: projects,
       project: project != null && projects.contains(project)
           ? project

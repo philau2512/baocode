@@ -4,11 +4,16 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bao_agent/bao_agent.dart' show SseDecoder;
+import 'package:bao_remote/client.dart';
 
 import '../kernel/claude_code/claude_environment.dart';
+import '../remote/ssh_host.dart';
 import 'mcp_probe.dart';
 
 McpProber? get platformMcpProber => probeMcpServer;
+
+McpProber? remoteMcpProber(Object host) =>
+    (config, {cwd}) => _probeOnHost(host as SshHost, config, cwd: cwd);
 
 /// The `initialize` request a client opens with.
 final String _initialize = jsonEncode({
@@ -81,6 +86,81 @@ Future<McpProbeResult> probeMcpServer(
   );
 }
 
+/// Asks the server [config] describes on [host] over SSH.
+Future<McpProbeResult> _probeOnHost(
+  SshHost host,
+  Map<String, Object?> config, {
+  String? cwd,
+  Duration timeout = mcpProbeTimeout,
+}) async {
+  final envOverrides = <String, String>{
+    if (config['env'] case final Map<Object?, Object?> env)
+      for (final MapEntry(:key, :value) in env.entries) '$key': '$value',
+  };
+  String expand(Object? value) => expandMcpVariables('$value', envOverrides);
+  if (config['url'] case final String url) {
+    return _probeRemote(
+      Uri.tryParse(expand(url)),
+      sse: config['type'] == 'sse',
+      headers: {
+        if (config['headers'] case final Map<Object?, Object?> headers)
+          for (final MapEntry(:key, :value) in headers.entries)
+            '$key': expand(value),
+      },
+      timeout: timeout,
+    );
+  }
+  final command = config['command'];
+  if (command is! String || command.trim().isEmpty) {
+    return const McpProbeResult(McpProbeStatus.failed);
+  }
+  final RemoteClient client;
+  try {
+    client = await host.ready;
+  } on Object catch (error) {
+    return McpProbeResult(McpProbeStatus.failed, message: '$error');
+  }
+  final validCwd = cwd != null && await client.stat(cwd) == 'directory'
+      ? cwd
+      : null;
+  final RemoteProcess process;
+  try {
+    process = await client.start(
+      expand(command),
+      [
+        if (config['args'] case final List<Object?> args)
+          for (final arg in args) expand(arg),
+      ],
+      cwd: validCwd,
+      environment: envOverrides.isEmpty ? null : envOverrides,
+      login: true,
+    );
+  } on RemoteException catch (error) {
+    return McpProbeResult(McpProbeStatus.failed, message: error.message);
+  } on RpcClosed {
+    return const McpProbeResult(
+      McpProbeStatus.failed,
+      message: 'SSH connection closed',
+    );
+  } on Object catch (error) {
+    return McpProbeResult(McpProbeStatus.failed, message: '$error');
+  }
+  return _probeStdioProcess(
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exitCode: process.exitCode,
+    writeLine: (line) => process.write(utf8.encode('$line\n')),
+    stop: () async {
+      unawaited(process.closeStdin().catchError((Object _) {}));
+      final ended = await process.exitCode
+          .timeout(const Duration(seconds: 1))
+          .then((_) => true, onError: (Object _) => false);
+      if (!ended) process.kill(force: true);
+    },
+    timeout: timeout,
+  );
+}
+
 /// Starts [command] and greets it on its stdin; its answer on stdout.
 Future<McpProbeResult> _probeCommand(
   String command,
@@ -102,12 +182,35 @@ Future<McpProbeResult> _probeCommand(
   } on ProcessException catch (error) {
     return McpProbeResult(McpProbeStatus.failed, message: error.message);
   }
-  final stderr = McpLogTail();
+  return _probeStdioProcess(
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exitCode: process.exitCode,
+    writeLine: (line) {
+      process.stdin.writeln(line);
+      unawaited(process.stdin.flush().catchError((Object _) {}));
+    },
+    stop: () => _stop(process),
+    timeout: timeout,
+    onInitFlush: () => unawaited(process.stdin.done.catchError((Object _) {})),
+  );
+}
+
+Future<McpProbeResult> _probeStdioProcess({
+  required Stream<List<int>> stdout,
+  required Stream<List<int>> stderr,
+  required Future<int> exitCode,
+  required void Function(String line) writeLine,
+  required Future<void> Function() stop,
+  required Duration timeout,
+  void Function()? onInitFlush,
+}) async {
+  final stderrTail = McpLogTail();
   final answered = Completer<McpProbeResult>();
   final listed = Completer<List<McpProbeTool>?>();
   final subscriptions = [
-    process.stderr.transform(_consoleText).listen(stderr.add),
-    process.stdout
+    stderr.transform(_consoleText).listen(stderrTail.add),
+    stdout
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
         .listen((line) {
@@ -130,7 +233,7 @@ Future<McpProbeResult> _probeCommand(
         }),
   ];
   unawaited(
-    process.exitCode.then((code) {
+    exitCode.then((code) {
       // Its last words first.
       Future<void>.delayed(const Duration(milliseconds: 100), () {
         if (answered.isCompleted) return;
@@ -138,31 +241,28 @@ Future<McpProbeResult> _probeCommand(
           McpProbeResult(
             McpProbeStatus.failed,
             exitCode: code,
-            log: stderr.toString(),
+            log: stderrTail.toString(),
           ),
         );
       });
     }),
   );
-  process.stdin.writeln(_initialize);
-  // A server that is gone takes no more: its exit says why.
-  unawaited(process.stdin.flush().catchError((Object _) {}));
-  unawaited(process.stdin.done.catchError((Object _) {}));
+  writeLine(_initialize);
+  onInitFlush?.call();
   var result = await answered.future.timeout(
     timeout,
     onTimeout: () => McpProbeResult(
       McpProbeStatus.failed,
       timedOut: true,
-      log: stderr.toString(),
+      log: stderrTail.toString(),
     ),
   );
   // Connected: its tools, for their switches; a server that does not say
   // is connected all the same.
   if (result.status == McpProbeStatus.connected) {
     try {
-      process.stdin
-        ..writeln(_initialized)
-        ..writeln(_listTools);
+      writeLine(_initialized);
+      writeLine(_listTools);
       result = result.withTools(
         await listed.future.timeout(_toolsTimeout, onTimeout: () => null),
       );
@@ -170,7 +270,7 @@ Future<McpProbeResult> _probeCommand(
       // Gone already.
     }
   }
-  await _stop(process);
+  await stop();
   for (final subscription in subscriptions) {
     unawaited(subscription.cancel());
   }
@@ -181,7 +281,7 @@ Future<McpProbeResult> _probeCommand(
       message: result.message,
       exitCode: result.exitCode,
       timedOut: result.timedOut,
-      log: stderr.toString(),
+      log: stderrTail.toString(),
     ),
     _ => result,
   };
