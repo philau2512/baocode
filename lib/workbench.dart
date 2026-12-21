@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:bao_editor/textmate/textmate_syntax.dart';
@@ -68,7 +67,6 @@ import 'ide/file_service.dart'
         readBytesThrough,
         readFileBytes;
 import 'kernel/antigravity/agy_runtime.dart' show agyLocalBrainDir;
-import 'ide/external_edit_watcher.dart';
 import 'kernel/claude_code/claude_settings_guard.dart';
 import 'ide/ide_agent_edits.dart';
 import 'ide/ide_chat_history.dart';
@@ -146,7 +144,6 @@ import 'remote/remote_customization_disk.dart';
 import 'remote/remote_files.dart';
 import 'remote/remote_host_dialog.dart';
 import 'remote/remote_host_settings.dart';
-import 'remote_mcp/remote_mcp_service.dart';
 import 'remote/remote_location.dart';
 import 'remote/remote_status.dart';
 import 'remote/ssh_host.dart';
@@ -287,10 +284,6 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   /// window again: only the columns are laid out anew, the sidebar and the
   /// chat as they were (built again each move, they would lag the pointer).
   final ValueNotifier<double> _width = ValueNotifier(260);
-  late final RemoteMcpService _remoteMcp = RemoteMcpService(
-    settings: widget.settings?.files?.settings,
-    onOpenThread: _openNotifiedAgent,
-  );
 
   /// Of the window, from the last layout.
   double _windowWidth = double.infinity;
@@ -1088,11 +1081,9 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
 
   @override
   void dispose() {
-    _remoteMcp.dispose();
     _sessionLinks.dispose();
     ChannelGate.current?.removeListener(_channelGateChanged);
     for (final edits in _ideAgentEdits.values) {
-      edits.externalWatcher?.dispose();
       edits.dispose();
     }
     if (SshHosts.instance.passwords.ask == _askSshPassword) {
@@ -2802,18 +2793,6 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     _focusChat(thread);
   }
 
-  /// [text] restored in [folder]'s chat (a new one, if it has none), the
-  /// keyboard there: the IDE's Ask in Chat.
-  void _askInIdeChat(String folder, String text) {
-    final chatFolder = folder == _noFolder ? _looseChatFolder.value : folder;
-    if (chatFolder == null) return;
-    if (_ideHistory.value == chatFolder) _ideHistory.value = null;
-    final thread =
-        _workspace.ideChat(chatFolder) ?? _workspace.newIdeChat(chatFolder);
-    thread.session.draft.restore(text, const []);
-    _focusChat(thread);
-  }
-
   /// Closes [folder]'s chat tab shown; the keyboard goes to the one shown
   /// next, so ⌘W goes on closing them.
   void _closeIdeChat(String folder) {
@@ -3315,7 +3294,8 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
             // Claude Haiku where the project is.
             commitMessage: (prompt, {cancel}) =>
                 ideClaudeCommitMessage(prompt, cancel: cancel, location: path),
-            agentEdits: _agentEditsFor(path, space),
+            agentEdits: _ideAgentEdits.putIfAbsent(path, IdeAgentEdits.new)
+              ..sessions = _agentSessionsIn(path),
             chat: shown
                 // On the IDE's card for it, its tabs on the window's color.
                 ? _buildIdeChat(path)
@@ -3324,22 +3304,17 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
                 ? null
                 : (files) => _addFilesToIdeChat(path, files),
             onAddCodeToChat: (code) => _addCodeToIdeChat(path, code),
-            onAskInChat: (text) => _askInIdeChat(path, text),
+            onAskInChat: _workspace.ideChat(path) == null
+                ? null
+                : (text) => _workspace
+                      .ideChat(path)
+                      ?.session
+                      .draft
+                      .restore(text, const []),
           ),
         ),
       ),
     );
-  }
-
-  IdeAgentEdits _agentEditsFor(String path, IdeWorkspace workspace) {
-    final edits = _ideAgentEdits.putIfAbsent(path, IdeAgentEdits.new)
-      ..sessions = _agentSessionsIn(path);
-    edits.externalWatcher ??= ExternalEditWatcher(
-      root: path == _noFolder ? '' : path,
-      workspace: workspace,
-      isOwnedByChat: edits.hasSessionEdit,
-    );
-    return edits;
   }
 
   /// The conversations whose changes [path]'s IDE shows in its files: its
@@ -3822,7 +3797,6 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
           : null,
       pinned: _pinned,
       onTogglePin: _setPinned,
-      remoteMcp: _remoteMcp,
       reloadChat: switch (agent ?? _workspace.current) {
         final thread? when !ide && _reloadable(thread) => _reloadButton(thread),
         _ => null,
@@ -4993,9 +4967,6 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     if (request.range case final range?) {
       return _openCode(thread, request.path, range.start, range.end);
     }
-    if (request.pattern case final pattern? when pattern.isNotEmpty) {
-      return unawaited(_openCodeWithPattern(thread, request.path, pattern));
-    }
     if (request.diff) _revealAgentChange(thread, request.path);
     _inIdeOf(thread, (ide) => ide.open(request.path));
   }
@@ -5788,71 +5759,6 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
       LspPosition(end - 1, 1 << 30),
     );
     _inIdeOf(thread, (ide) => ide.openAt(path, range));
-  }
-
-  /// Opens a file in the IDE and reveals / selects the first occurrence of
-  /// [pattern] in its text (e.g. from Grep results when line number is absent).
-  Future<void> _openCodeWithPattern(
-    AgentThread thread,
-    String path,
-    String pattern,
-  ) async {
-    final hostPaths = ProjectHost.of(thread.project.path).paths;
-    final normalPath = hostPaths.normalize(path);
-    final space = _ideSpace(thread.project.path);
-    String? content = space.documents
-        .where((d) => d.path == normalPath || d.key == normalPath)
-        .firstOrNull
-        ?.text;
-    if (content == null) {
-      try {
-        final (:files, paths: _) = _projectFiles(thread);
-        content = await files.read(normalPath);
-      } catch (_) {}
-    }
-
-    if (content != null) {
-      final lines = const LineSplitter().convert(content);
-      int? foundLine;
-      int? foundCol;
-      int matchLen = pattern.length;
-
-      for (var i = 0; i < lines.length; i++) {
-        final col = lines[i].indexOf(pattern);
-        if (col >= 0) {
-          foundLine = i + 1;
-          foundCol = col + 1;
-          break;
-        }
-      }
-
-      if (foundLine == null) {
-        try {
-          final regex = RegExp(pattern);
-          for (var i = 0; i < lines.length; i++) {
-            final match = regex.firstMatch(lines[i]);
-            if (match != null) {
-              foundLine = i + 1;
-              foundCol = match.start + 1;
-              matchLen = match.end - match.start;
-              break;
-            }
-          }
-        } catch (_) {}
-      }
-
-      if (foundLine != null) {
-        final startPos = LspPosition(foundLine - 1, (foundCol ?? 1) - 1);
-        final endPos =
-            LspPosition(foundLine - 1, (foundCol ?? 1) - 1 + matchLen);
-        _inIdeOf(
-          thread,
-          (ide) => ide.openAt(normalPath, LspRange(startPos, endPos)),
-        );
-        return;
-      }
-    }
-    _inIdeOf(thread, (ide) => ide.open(normalPath));
   }
 
   // --- For AppWindows (WindowDelegate) -------------------------------------------

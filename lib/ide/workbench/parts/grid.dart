@@ -14,17 +14,18 @@ import '../../../theme/workbench_theme.dart';
 import '../../../workspace/islands.dart';
 import '../../ide_columns.dart';
 import '../../ide_layout.dart';
+import '../../ide_modern_ui.dart';
 import '../../ide_rows.dart';
 import '../../ide_status_bar.dart';
 import '../../ide_tab_bar.dart';
 import '../../services/debug_view.dart';
 import '../../services/language.dart';
 import '../../services/layout.dart';
-import '../../services/scm_service.dart';
 import '../options.dart';
 import '../services.dart';
 import '../style.dart';
 import '../views.dart';
+import 'activity_bar.dart';
 import 'editor.dart';
 import 'panel.dart';
 import 'sash.dart';
@@ -69,13 +70,7 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([
-      _service,
-      _services.get<DebugViewService>(),
-      // The Source Control view's style swaps the layout (the Git log takes
-      // the editor's place, the VS Code view does not).
-      _services.get<ScmService>(),
-    ]),
+    listenable: Listenable.merge([_service, _services.get<DebugViewService>()]),
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) =>
           _split(context, _services, constraints.biggest),
@@ -100,22 +95,20 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
   Widget _chatSlot(double width, {Widget? trailing}) {
     final shown = width > 0;
     final laidOut = shown ? width : _service.chatWidth;
-    return RepaintBoundary(
-      child: SizedBox(
-        key: const ValueKey('ide-chat'),
-        width: width,
-        child: OverflowBox(
-          alignment: Alignment.topLeft,
-          minWidth: laidOut,
-          maxWidth: laidOut,
-          child: Offstage(
-            offstage: !shown,
-            child: TickerMode(
-              enabled: shown,
-              child: ExcludeFocus(
-                excluding: !shown,
-                child: _chatPart(trailing: trailing),
-              ),
+    return SizedBox(
+      key: const ValueKey('ide-chat'),
+      width: width,
+      child: OverflowBox(
+        alignment: Alignment.topLeft,
+        minWidth: laidOut,
+        maxWidth: laidOut,
+        child: Offstage(
+          offstage: !shown,
+          child: TickerMode(
+            enabled: shown,
+            child: ExcludeFocus(
+              excluding: !shown,
+              child: _chatPart(trailing: trailing),
             ),
           ),
         ),
@@ -224,9 +217,13 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
   /// place, beside the side bar if that shows, the panel below the two.
   /// [statusChanges]: what changes the status bar.
   Widget _split(BuildContext context, WorkbenchServices services, Size size) {
+    // The activity bar's room: its lane at the right the half gap the card
+    // after it keeps, so the card is against it, its items as far from
+    // either side.
+    final bar = IdeModernUI.activityBarWidth - WorkbenchStyle.gap / 2;
     // The editor hidden, the chat is sized as though it were there: dragged
     // back, the editor comes out where the pointer is.
-    final room = size.width;
+    final room = size.width - bar;
     _noteRoom((
       both: IdeColumns.roomForBoth(room),
       sides: IdeColumns.roomForSides(room),
@@ -242,21 +239,17 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
     final chatVisible = columns.chat > 0;
     // Source Control, the Git log, has the side bar's and the editor's
     // place, above the panel; the editor is kept, back as another view
-    // shows. The traditional VS Code view stays a narrow side bar, so only
-    // the JetBrains style takes the editor's place.
+    // shows.
     final gitLog =
         !editorHidden &&
         sidebarVisible &&
-        _service.view == IdeSideView.sourceControl &&
-        !_services.get<ScmService>().usesVscodeStyle;
-    final sidebar = RepaintBoundary(
-      child: SizedBox(
-        key: const ValueKey('ide-sidebar'),
-        width: columns.sidebar,
-        child: KeyedSubtree(
-          key: _sidebarKey,
-          child: SideBarPart(options: widget.options),
-        ),
+        _service.view == IdeSideView.sourceControl;
+    final sidebar = SizedBox(
+      key: const ValueKey('ide-sidebar'),
+      width: columns.sidebar,
+      child: KeyedSubtree(
+        key: _sidebarKey,
+        child: SideBarPart(options: widget.options),
       ),
     );
     // With the side bar hidden, by the activity bar: dragged out, it opens
@@ -355,8 +348,8 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // The status bar under all but the chat, which has its own
-              // row there (its branch, then the bar's right items), as
-              // in the agents' window.
+              // row there (its branch, then the bar's right items), as in
+              // the agents' window.
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -365,6 +358,20 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          SizedBox(
+                            width: bar,
+                            child: OverflowBox(
+                              alignment: Alignment.centerLeft,
+                              minWidth: IdeModernUI.activityBarWidth,
+                              maxWidth: IdeModernUI.activityBarWidth,
+                              child: KeyedSubtree(
+                                key: const ValueKey('ide-activity-bar'),
+                                child: ActivityBarPart(
+                                  sidebarShowing: sidebarVisible,
+                                ),
+                              ),
+                            ),
+                          ),
                           if (!editorHidden && sidebarVisible && !gitLog)
                             sidebar,
                           Expanded(
@@ -417,13 +424,13 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
           ),
         ),
         if (!editorHidden && !gitLog)
-          positionedSash(columns.sidebar, size.width, sidebarSash),
+          positionedSash(bar + columns.sidebar, size.width, sidebarSash),
         if (!editorHidden && (chatVisible || _chatSashDragging))
           positionedSash(size.width - columns.chat, size.width, chatSash)
         else if (editorHidden && !sidebarVisible)
-          // The chat maximized: its sash is at the window's left edge, and
+          // The chat maximized: its sash is by the activity bar, and
           // dragged back, the editor comes out.
-          positionedSash(0, size.width, chatSash),
+          positionedSash(bar, size.width, chatSash),
       ],
     );
   }
@@ -448,11 +455,9 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
     );
     final panelVisible = rows.panel > 0;
     final debug = _services.get<DebugViewService>().service;
-    final editor = RepaintBoundary(
-      child: KeyedSubtree(
-        key: const ValueKey('ide-editor'),
-        child: EditorPart(options: widget.options),
-      ),
+    final editor = KeyedSubtree(
+      key: const ValueKey('ide-editor'),
+      child: EditorPart(options: widget.options),
     );
     final toolbarLocation = debug?.settings().toolBarLocation;
     // In the middle of the gap over the panel's card.

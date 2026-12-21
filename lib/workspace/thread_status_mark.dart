@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 
+import '../chat/widgets/pixel_loader.dart';
 import '../theme/app_theme.dart' show AppColors;
 import '../theme/theme_surface_style.dart';
 import '../theme/workbench_theme.dart' show themeColors;
@@ -36,7 +37,7 @@ class ThreadStatusMark extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = ThemeSurfaceStyle.current;
     return switch (status) {
-      ThreadStatus.running => _dot(AppColors.accent),
+      ThreadStatus.running => const PixelLoader.agent(),
       ThreadStatus.needsInput => _dot(
         themeColors['list.warningForeground'],
         glow: style?.statusWarnGlowColor,

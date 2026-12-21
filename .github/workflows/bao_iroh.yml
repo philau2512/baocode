@@ -4,9 +4,8 @@
 # through .github/actions/bao-iroh-prebuilt, and bao_iroh's build hook
 # takes it rather than build iroh again, several minutes each time.
 #
-# On main, as a tag's run can restore only main's caches. A daily schedule
-# once kept a cache from aging out unused; it is off on this fork, so run it
-# by hand (Actions → bao_iroh → Run workflow) if a cache has dropped.
+# On main, as a tag's run can restore only main's caches. Each day too, as
+# GitHub drops a cache a week unused; one already there is not built again.
 #
 #   Actions → bao_iroh → Run workflow   build it for main as it is
 name: bao_iroh
@@ -19,6 +18,8 @@ on:
       - .github/workflows/bao_iroh.yml
       - .github/actions/bao-iroh-prebuilt/**
       - .github/actions/setup-rust/**
+  schedule:
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:

@@ -28,9 +28,7 @@ void main() {
       tester,
       {'a.txt': 'a', 'b.txt': 'b'},
       open: ['a.txt'],
-      // No room for the three: as much as the window had while the activity
-      // bar stood at its left, a column of its width less half a gap.
-      size: const Size(698, 800),
+      size: const Size(740, 800),
     );
     await tester.pump();
     // The side bar gave way to the chat: its toggle is off.
@@ -47,10 +45,9 @@ void main() {
     expect(workspace.layout.editorVisible, isFalse);
     final sidebar = tester.getRect(_part('ide-sidebar'));
     final beside = tester.getRect(_part('ide-chat'));
-    // The activity bar along the top: the side bar has the window's edge.
-    expect(sidebar.left, 0);
+    expect(sidebar.left, IdeModernUI.activityBarWidth - IdeWorkbench.gap / 2);
     expect(beside.left, sidebar.right);
-    expect(beside.right, 698 - IdeWorkbench.gap / 2);
+    expect(beside.right, 740 - IdeWorkbench.gap / 2);
     expect(tester.element(find.byKey(chatKey)), same(chat));
     expect(find.byIcon(Codicons.layoutSidebarLeft), findsOneWidget);
 
@@ -122,7 +119,7 @@ void main() {
       'widens', (tester) async {
     final workspace = await pumpWorkbench(tester, {
       'a.txt': 'a',
-    }, size: const Size(698, 800));
+    }, size: const Size(740, 800));
     await tester.pump();
     expect(_part('ide-editor'), findsNothing);
     expect(_part('ide-sidebar'), findsOneWidget);
@@ -130,14 +127,14 @@ void main() {
     expect(workspace.layout.editorHidden, isFalse);
 
     // Too narrow even for the two: the chat alone.
-    tester.view.physicalSize = const Size(518, 800);
+    tester.view.physicalSize = const Size(560, 800);
     await tester.pump();
     await tester.pump();
     expect(_part('ide-sidebar'), findsNothing);
     expect(workspace.layout.sidebar, isTrue);
     expect(workspace.layout.chatMaximized, isTrue);
 
-    tester.view.physicalSize = const Size(1358, 800);
+    tester.view.physicalSize = const Size(1400, 800);
     await tester.pump();
     await tester.pump();
     expect(_part('ide-editor'), findsOneWidget);
@@ -206,7 +203,7 @@ void main() {
       tester,
       {'a.txt': 'a'},
       open: ['a.txt'],
-      size: const Size(518, 800),
+      size: const Size(560, 800),
     );
     await tester.pump();
     await tester.tap(find.byIcon(Codicons.files));

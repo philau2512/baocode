@@ -467,7 +467,6 @@
   "cmdZoomReset": "Reset Zoom",
   "cmdToggleWordWrap": "Toggle Word Wrap",
   "menuWordWrap": "Word Wrap",
-  "codeWrap": "Wrap",
   "cmdToggleMinimap": "Toggle Minimap",
   "menuMinimap": "Minimap",
   "cmdTogglePanel": "Toggle Panel Visibility",
@@ -4672,12 +4671,6 @@
   "explorerExcludeSetting": "Hidden files and folders",
   "explorerExcludeSettingDescription": "Files and folders the explorer does not show, comma separated: a name (`node_modules`, `*.log`) matches anywhere, a path (`build/**`, `src/generated`) matches within the folder.",
   "explorerExcludeSettingPlaceholder": "e.g. .git, node_modules, *.log",
-  "explorerLineCountSetting": "Explorer line count",
-  "explorerLineCountSettingDescription": "Display compact line counts on files in the Explorer tree.",
-  "explorerLineCountMinLinesSetting": "Minimum lines to display",
-  "explorerLineCountMinLinesSettingDescription": "Only show line count badges for files with at least this many lines (0 shows for all).",
-  "explorerLineCountMaxFileSizeSetting": "Maximum file size (MB)",
-  "explorerLineCountMaxFileSizeSettingDescription": "Skip line counting for files larger than this to preserve performance.",
   "explorerCompactFoldersSetting": "Compact folders",
   "explorerCompactFoldersSettingDescription": "Render folders in a compact form, combining single child folders into one row (e.g. java/com/example). (explorer.compactFolders)",
   "gitAutoFetchSetting": "Git auto-fetch",
@@ -6054,40 +6047,6 @@
       }
     }
   },
-  "appearanceSettingsUiFont": "Interface Font",
-  "appearanceSettingsUiFontDescription": "The font the interface and chat text are drawn in. Default uses the system font, or pick a preset installed on this machine.",
-  "appearanceSettingsUiFontDefault": "Default",
-  "appearanceSettingsUiFontLabel": "Interface font: {font}",
-  "@appearanceSettingsUiFontLabel": {
-    "placeholders": {
-      "font": {
-        "type": "String"
-      }
-    }
-  },
-  "appearanceSettingsChatFontSize": "Chat Font Size",
-  "appearanceSettingsChatFontSizeDescription": "The font size of messages and replies in the conversation, scaled with the interface size.",
-  "appearanceSettingsChatFontSizeLabel": "Chat font size: {size}",
-  "@appearanceSettingsChatFontSizeLabel": {
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
-  },
-  "appearanceSettingsExplorerSize": "Explorer Font Size",
-  "appearanceSettingsExplorerSizeDescription": "The font size of file and folder names in the explorer. By default it follows the chat font size; it can be set on its own.",
-  "appearanceSettingsExplorerSizeFollow": "Follow Chat Font Size",
-  "appearanceSettingsExplorerSizeCustom": "Custom",
-  "appearanceSettingsExplorerSizeValue": "Custom Size",
-  "appearanceSettingsExplorerSizeLabel": "Explorer font size: {size}",
-  "@appearanceSettingsExplorerSizeLabel": {
-    "placeholders": {
-      "size": {
-        "type": "String"
-      }
-    }
-  },
   "appearanceSettingsTerminalSize": "Terminal Font Size",
   "appearanceSettingsTerminalSizeDescription": "The size of terminal text. By default it follows the interface size; it can be set on its own.",
   "appearanceSettingsTerminalSizeFollow": "Follow Interface Size",
@@ -6818,9 +6777,9 @@
   "networkTestHintOffline": "No site answers: check this computer's network connection and the proxy.",
   "networkTestHintBlocked": "Only Baidu answers: the proxy isn't getting the others through. Check the proxy above, or Clash's mode and rules.",
   "extsCapabilityFull": "Fully supported",
-  "extsCapabilityFullDetail": "Its themes, language grammars and file associations all apply.",
+  "extsCapabilityFullDetail": "Its color or file icon themes all apply.",
   "extsCapabilityPartial": "Partly supported",
-  "extsCapabilityPartialDetail": "Its themes, grammars and languages apply; the rest of it does nothing in BaoCode.",
+  "extsCapabilityPartialDetail": "Its themes apply; the rest of it does nothing in BaoCode.",
   "extsEngineIncompatible": "Needs VS Code {requested}; this is {current}.",
   "@extsEngineIncompatible": {
     "placeholders": {
@@ -6981,7 +6940,7 @@
   "themeSelectIconThemePlaceholder": "Select File Icon Theme (Up/Down Keys to Preview)",
   "themeIconThemeBuiltIn": "Built-in",
   "extsCapabilityUnsupported": "Not supported",
-  "extsCapabilityUnsupportedDetail": "It has no color theme, file icon theme or language grammar: BaoCode only uses those from extensions.",
+  "extsCapabilityUnsupportedDetail": "It has no color or file icon theme: BaoCode only uses themes from extensions.",
   "extsFindingCode": "Its code does not run.",
   "extsFindingContribution": "Not used: {name}",
   "@extsFindingContribution": {
@@ -6994,7 +6953,6 @@
   "extsPopularThemes": "Popular Themes",
   "extsTabThemes": "Themes",
   "extsTabLanguageServers": "Language Servers",
-  "extsNoLanguageServer": "No language server in BaoCode's catalog serves these languages yet: the extension's highlighting applies, its code does not run.",
   "sidebarAllHosts": "All",
   "sidebarThisMachine": "This Computer",
   "sidebarSwitchHost": "Switch between this computer and SSH hosts",
@@ -7311,12 +7269,6 @@
   "generalSettingsComposerSendEnter": "Enter",
   "generalSettingsComposerSendCtrlEnter": "Ctrl+Enter",
   "generalSettingsComposerSendCmdEnter": "⌘Enter",
-  "generalSettingsScmViewStyle": "Source Control view",
-  "generalSettingsScmViewStyleDescription": "Choose the layout the Source Control view opens with: the Git log (JetBrains) or the Changes and Graph panes (VS Code).",
-  "generalSettingsReviewAutoAdvance": "Move to the next file after Keep or Undo",
-  "generalSettingsReviewAutoAdvanceDescription": "When you keep or undo a file's agent changes, open the next file that still has changes pending. Turn it off to stay on the file you just handled instead of jumping ahead.",
-  "generalSettingsScmViewJetbrains": "JetBrains",
-  "generalSettingsScmViewVscode": "VS Code",
   "generalSettingsComposerPolish": "Enhance Prompt button",
   "generalSettingsComposerPolishDescription": "A button in the message box that has the auxiliary model make what you wrote a clearer, more specific prompt before you send it",
   "generalSettingsLiveTurnStats": "Live Speed and Time",

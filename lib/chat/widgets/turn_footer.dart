@@ -150,7 +150,7 @@ class TurnFooter extends StatelessWidget {
     return ListenableBuilder(
       listenable: LiveTurnStatsSetting.changes ?? Listenable.merge(const []),
       builder: (context, _) => LiveTurnStatsSetting.current()
-          ? RepaintBoundary(child: _padded(_LiveStats(output: live, since: since)))
+          ? _padded(_LiveStats(output: live, since: since))
           : const SizedBox.shrink(),
     );
   }
@@ -433,7 +433,6 @@ class _Stat extends StatelessWidget {
                 fontSize: 12,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
-              rolling: false,
             )
           else
             Text(text, style: TextStyle(color: color, fontSize: 12)),

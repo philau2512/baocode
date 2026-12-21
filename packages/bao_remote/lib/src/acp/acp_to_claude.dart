@@ -7,8 +7,6 @@ library;
 
 import 'dart:convert';
 
-import 'package:bao_agent/bao_agent.dart' show Hunk, diffLines, patchJson;
-
 /// A tool call as agy reported it so far: `tool_call`, then its updates.
 class AcpToolCall {
   AcpToolCall(this.id);
@@ -421,20 +419,7 @@ Map<String, Object?> _todo(String content, Object? status) => {
       }
     case 'read':
       if (call.path case final path?) {
-        // agy reads a slice of a file, from line to line (both counted from
-        // 1, both in): Claude Code's offset (the first line) and limit (how
-        // many).
-        final start = _line(input['StartLine'] ?? input['start_line']);
-        final end = _line(input['EndLine'] ?? input['end_line']);
-        return (
-          name: 'Read',
-          input: {
-            'file_path': path,
-            'offset': ?start,
-            if (start != null && end != null && end >= start)
-              'limit': end - start + 1,
-          },
-        );
+        return (name: 'Read', input: {'file_path': path});
       }
     case 'search':
       final rawSearchPath =
@@ -567,23 +552,6 @@ claudeToolResult(
           ? 0
           : '\n'.allMatches(fileText!.substring(0, at)).length;
       final hunk = _hunk(before, diff.newText, offset);
-      // The patch — and so the +N -M tally the chat shows — is the real line
-      // diff, not one hunk spanning first-to-last change. agy hands the whole
-      // file (or a wide region) whose changes scatter; a single contiguous
-      // hunk counts every line between the first and last change as edited
-      // (+400 -357 for a +48 -5 edit). diffLines keeps unchanged lines as
-      // context, matching what the review measures; the offset places a region
-      // diff at its line in the file.
-      final patch = [
-        for (final h in diffLines(before, diff.newText))
-          Hunk(
-            oldStart: h.oldStart + offset,
-            oldLines: h.oldLines,
-            newStart: h.newStart + offset,
-            newLines: h.newLines,
-            lines: h.lines,
-          ),
-      ];
       return (
         content: 'The file ${diff.path} has been updated successfully.',
         isError: false,
@@ -592,7 +560,7 @@ claudeToolResult(
           'oldString': hunk?.before ?? before,
           'newString': hunk?.after ?? diff.newText,
           if (fileText == diff.newText) 'originalFile': before,
-          'structuredPatch': patchJson(patch),
+          'structuredPatch': [?hunk?.patch],
         },
       );
   }
@@ -971,16 +939,6 @@ String _cut(String text) => text.length <= maxResultChars
 
 String? _string(Object? value) =>
     value is String && value.trim().isNotEmpty ? value : null;
-
-/// A line number an agent gives as a number or as text, counting from 1.
-int? _line(Object? value) => switch (value) {
-  final int value when value > 0 => value,
-  final String value => switch (int.tryParse(value.trim())) {
-    final parsed? when parsed > 0 => parsed,
-    _ => null,
-  },
-  _ => null,
-};
 
 final _slashedDrive = RegExp(r'^/[A-Za-z]:([/\\]|$)');
 

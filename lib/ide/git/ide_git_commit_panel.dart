@@ -51,7 +51,6 @@ import 'ide_git_stash_view.dart';
 import 'ide_scm_view.dart' show IdeScmSession;
 import 'scm_host.dart';
 import 'scm_tree.dart';
-import 'scm_view_style.dart';
 
 class IdeGitCommitPanel extends StatefulWidget {
   const IdeGitCommitPanel({
@@ -229,8 +228,7 @@ final class _FileRow extends _Row {
 }
 
 class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
-    with IdeKeyboardList<IdeGitCommitPanel>
-    implements IdeScmCommandTarget {
+    with IdeKeyboardList<IdeGitCommitPanel> {
   final FocusNode _listFocus = FocusNode(debugLabel: 'commit changes');
   final FocusNode _inputFocus = FocusNode(debugLabel: 'commit message');
   final ScrollController _scroll = SmoothScrollController();
@@ -265,11 +263,9 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
   IdeScmSession _sessionOf(IdeGitRepository git) =>
       identical(git, _git) ? _session : widget.sessionOf?.call(git) ?? _session;
 
-  /// The repositories listed: each of the host's where it lists them all (a
-  /// folder's project whose own folder is no repository), the one chosen in
-  /// the log's repository menu otherwise.
-  List<IdeGitRepository> get _repositories =>
-      widget.host.listsEveryRepository ? _allRepositories : [?_git];
+  /// The repositories listed: the one chosen in the log's repository menu
+  /// alone, not each of the host's.
+  List<IdeGitRepository> get _repositories => [?_git];
 
   /// Each of the host's repositories, else its one: the changelists span
   /// them all.
@@ -466,45 +462,34 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
   // --- What the workbench asks of it ---------------------------------------
 
   /// Whether the commit message has the keyboard (`scmRepository`).
-  @override
   bool get inputHasFocus => _inputFocus.hasFocus;
 
-  @override
   bool get hasValidation => _validation != null;
 
-  @override
   bool get inputHasSelection {
     final selection = _session.message.selection;
     return selection.isValid && !selection.isCollapsed;
   }
 
-  @override
   void clearValidation() => setState(() => _validation = null);
 
-  @override
   void clearInput() => _session.message.clear();
 
   /// The tree, where a row was focused; else the commit message.
-  @override
   void focus() => (_selected == null ? _inputFocus : _listFocus).requestFocus();
 
-  @override
   Future<void> commit() => _commit();
 
-  @override
   Future<void> fetch() async => _run(() async => _git?.fetch());
 
-  @override
   Future<void> fetchAll() => _run(() async {
     for (final git in _allRepositories) {
       await git.fetch();
     }
   });
 
-  @override
   Future<void> pull() => _run(() async => _git?.pull());
 
-  @override
   Future<void> push() => _run(() async {
     if (_git case final git?) await ideGitPushOrPublish(git);
   });
@@ -680,7 +665,6 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
     ];
     // Under its header where the host has several: which one is committed.
     final several = _allRepositories.length > 1;
-    final every = widget.host.listsEveryRepository;
     final rows = <_Row>[];
     for (final git in repositories) {
       final state = git.state!;
@@ -689,9 +673,7 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
       final ignored = _sessionOf(git).showIgnored
           ? _ignoredOf(git)
           : const <IdeGitResource>[];
-      // Its header alone where the host lists every repository: which ones
-      // there are shows, those without changes too.
-      if (all.isEmpty && several && !every) continue;
+      if (all.isEmpty && several) continue;
       var depth = 0;
       String? parent;
       if (several) {
@@ -1340,47 +1322,19 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
   /// checked files' diff); again while it runs, cancels it.
   Future<void> _generateMessage() async {
     final model = widget.commitMessage;
-    if (model == null) return;
+    final git = _git;
+    final state = git?.state;
+    if (model == null || git == null || state == null) return;
     final l10n = context.l10n;
     if (_session.generating case final running?) {
       running.complete();
       return;
     }
-
-    final targetGits = [
-      for (final git in _repositories)
-        if (git.state != null && _toCommit(git).isNotEmpty) git,
-    ];
-    final gits = targetGits.isNotEmpty
-        ? targetGits
-        : [if (_git case final git? when git.state != null) git];
-
-    if (gits.isEmpty) {
-      widget.notifications.notify(
-        IdeSeverity.info,
-        l10n.scmNoChangesToGenerate,
-      );
-      return;
-    }
-
     final cancel = _session.generating = Completer<void>();
     setState(() {});
     try {
-      final diffs = StringBuffer();
-      final recent = <IdeGitCommit>[];
-      String? branch;
-
-      for (final git in gits) {
-        final state = git.state!;
-        diffs.write(await _commitDiff(git, state));
-        branch ??= state.head.branch;
-        if (recent.isEmpty && !state.head.unborn) {
-          recent.addAll(await git.service.log(limit: 10));
-        }
-      }
-
+      final diff = await _commitDiff(git, state);
       if (cancel.isCompleted) return;
-      final diff = diffs.toString();
       if (diff.trim().isEmpty) {
         widget.notifications.notify(
           IdeSeverity.info,
@@ -1388,26 +1342,22 @@ class IdeGitCommitPanelState extends State<IdeGitCommitPanel>
         );
         return;
       }
+      final recent = state.head.unborn
+          ? const <IdeGitCommit>[]
+          : await git.service.log(limit: 10);
       final message = await model(
         ideCommitMessagePrompt(
           diff,
           recentMessages: [for (final commit in recent) commit.message],
-          branch: branch,
+          branch: state.head.branch,
         ),
         cancel: cancel.future,
       );
       if (cancel.isCompleted || message.isEmpty) return;
-      final value = TextEditingValue(
+      _session.message.value = TextEditingValue(
         text: message,
         selection: TextSelection.collapsed(offset: message.length),
       );
-      _session.message.value = value;
-      for (final git in targetGits) {
-        _sessionOf(git).message.value = value;
-      }
-      if (targetGits.length == 1 && !identical(targetGits.first, _git)) {
-        widget.host.selectRepository(targetGits.first);
-      }
     } on IdeCommitMessageCancelled {
       // Cancelled: the message stays as it was.
     } catch (error) {

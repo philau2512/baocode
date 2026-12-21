@@ -47,7 +47,6 @@ import '../../l10n/l10n.dart';
 import '../../settings/user_settings.dart';
 import '../../theme/codicons.dart';
 import '../../theme/app_theme.dart';
-import '../../theme/code_font.dart';
 import '../../theme/material_file_icons.dart';
 import '../../theme/theme_optical_widgets.dart';
 import '../../theme/theme_surface_style.dart';
@@ -79,7 +78,6 @@ import 'ide_git_log_view.dart';
 import 'ide_git_ref_labels.dart';
 import 'scm_host.dart';
 import 'scm_tree.dart';
-import 'scm_view_style.dart';
 
 /// What the Source Control view keeps while another view shows: the
 /// commit message, which panes, groups and commits are open, and the
@@ -660,8 +658,7 @@ final class _ScmRows {
 }
 
 class IdeScmViewState extends State<IdeScmView>
-    with IdeKeyboardList<IdeScmView>
-    implements IdeScmCommandTarget {
+    with IdeKeyboardList<IdeScmView> {
   final FocusNode _inputFocus = FocusNode(debugLabel: 'scm input');
   final FocusNode _listFocus = FocusNode(debugLabel: 'scm list');
   final ScrollController _changesScroll = SmoothScrollController();
@@ -846,12 +843,9 @@ class IdeScmViewState extends State<IdeScmView>
           Expanded(
             child: ListenableBuilder(
               // The shown repositories, so a change in any of them
-              // rebuilds CHANGES; and the explorer's rows' size, so the
-              // text here follows it.
+              // rebuilds CHANGES.
               listenable: Listenable.merge([
                 for (final repo in _shownRepositories) repo,
-                CodeFont.explorerSize,
-                CodeFont.chatFontSize,
               ]),
               builder: (context, _) => git == null
                   ? _Welcome([context.l10n.scmNoProviders])
@@ -967,11 +961,9 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// Whether a commit message input has the keyboard (upstream
   /// `scmRepository`, which its editor sets).
-  @override
   bool get inputHasFocus => _inputRepository != null;
 
   /// `scmInputHasValidationMessage`: the focused input's.
-  @override
   bool get hasValidation => switch (_inputRepository) {
     final git? => _validationOf(git) != null,
     null => _validation != null,
@@ -979,7 +971,6 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// Whether the input's text has a selection (its
   /// `editorHasSelection`).
-  @override
   bool get inputHasSelection {
     final selection = _session.message.selection;
     return selection.isValid && !selection.isCollapsed;
@@ -987,37 +978,30 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// `scm.acceptInput`: the Git repository's `git.commit`, of the input
   /// with the keyboard.
-  @override
   Future<void> commit() => _commit(repo: _inputRepository);
 
   /// `git.fetch` (Git: Fetch): every remote of the repository shown.
-  @override
   Future<void> fetch() async {
     final git = _git;
     if (git != null) await _run(git.fetch);
   }
 
   /// `git.fetchAll` (Git: Fetch From All Remotes).
-  @override
   Future<void> fetchAll() => _fetchAll();
 
   /// `git.pull` (Git: Pull): pulls the repository shown.
-  @override
   Future<void> pull() => _pull();
 
   /// `git.push` (Git: Push): pushes the repository shown.
-  @override
   Future<void> push() => _push();
 
   /// `scm.clearInput`.
-  @override
   void clearInput() => switch (_inputRepository) {
     final git? => _sessionOf(git).message.clear(),
     null => _session.message.clear(),
   };
 
   /// `scm.clearValidation`.
-  @override
   void clearValidation() {
     final git = _inputRepository ?? _git;
     if (git != null && _validationOf(git) != null) _setValidation(git, null);
@@ -1025,7 +1009,6 @@ class IdeScmViewState extends State<IdeScmView>
 
   /// `workbench.scm.focus` (upstream `SCMViewPane.focus`): the input (the
   /// shown repository's), or the list where a row is selected.
-  @override
   void focus() => switch ((_selected, _git)) {
     (null, final git?) => _inputFocusOf(git).requestFocus(),
     (null, null) => _inputFocus.requestFocus(),
@@ -1265,15 +1248,10 @@ class IdeScmViewState extends State<IdeScmView>
   /// [row]'s height in the list when it has its own (a commit box's);
   /// null for the rows'.
   double? _extentOf(_ScmRow row) => switch (row) {
-    // Its header is two rows: the name, and its actions centered under it.
-    _RepositoryRow() => _repositoryRowExtent,
     _CommitBoxRow(:final repo) =>
       _commitBoxHeights[repo.service.root] ?? _commitBoxHeight,
     _ => null,
   };
-
-  /// A repository header's height: the name's row and its actions' row.
-  static const _repositoryRowExtent = IdeListColors.rowHeight * 2;
 
   /// A commit box's height until it is measured: the input of one line
   /// and the action button.
@@ -1543,7 +1521,7 @@ class IdeScmViewState extends State<IdeScmView>
           child: Text(
             context.l10n.scmTooManyChanges(IdeGitService.statusLimit),
             style: TextStyle(
-              fontSize: CodeFont.explorerFontSize - 1,
+              fontSize: 12,
               color: themeColors['descriptionForeground'],
             ),
           ),
@@ -1898,7 +1876,6 @@ class IdeScmViewState extends State<IdeScmView>
               : context.l10n.scmMessagePlaceholderBranch(_commitKey, branch),
           minLines: 1,
           maxLines: 10,
-          fontSize: CodeFont.explorerFontSize,
           lineHeight: 20,
           padding: const EdgeInsets.fromLTRB(6, 2, 6, 2),
           validation: _validationOf(git),
@@ -2288,8 +2265,6 @@ class IdeScmViewState extends State<IdeScmView>
     final l10n = context.l10n;
     return IdeListRow(
       key: ValueKey(key),
-      // Its header is two rows: the name, and its actions centered under it.
-      height: _repositoryRowExtent,
       selected: _isSelected(key),
       focusedItem: _selected == key,
       focused: _listFocus.hasFocus,
@@ -2307,83 +2282,62 @@ class IdeScmViewState extends State<IdeScmView>
       tooltip: root,
       builder: (context, hovered) => Padding(
         padding: const EdgeInsets.only(left: 8, right: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
+        child: Row(
           children: [
             SizedBox(
-              height: IdeListColors.rowHeight,
+              width: 22,
+              child: Transform.translate(
+                offset: const Offset(3, 0),
+                child: Icon(
+                  collapsed ? Codicons.chevronRight : Codicons.chevronDown,
+                  size: 16,
+                  color: themeColors['sideBar.foreground'],
+                ),
+              ),
+            ),
+            // The name, then its branch, cut short in turn when there is
+            // no room.
+            Expanded(
               child: Row(
                 children: [
-                  SizedBox(
-                    width: 22,
-                    child: Transform.translate(
-                      offset: const Offset(3, 0),
-                      child: Icon(
-                        collapsed
-                            ? Codicons.chevronRight
-                            : Codicons.chevronDown,
-                        size: 16,
-                        color: themeColors['sideBar.foreground'],
+                  Flexible(
+                    child: Text(
+                      hostBasename(root),
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
-                  // The name, then its branch, cut short in turn when there
-                  // is no room.
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            hostBasename(root),
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: CodeFont.explorerFontSize,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        if (git.state case final state?)
-                          if (_headLabel(state) case final label?)
-                            Flexible(child: _RepositoryBranch(label)),
-                      ],
-                    ),
-                  ),
+                  if (git.state case final state?)
+                    if (_headLabel(state) case final label?)
+                      Flexible(child: _RepositoryBranch(label)),
                 ],
               ),
             ),
-            // The actions on their own row, centered (as Cursor), so a long
-            // name no longer crowds them out.
-            SizedBox(
-              height: IdeListColors.rowHeight,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _InlineAction(
-                    icon: Codicons.check,
-                    tooltip: _withCommitKeys(l10n.scmCommit),
-                    onPressed: () => unawaited(_commit(repo: git)),
-                  ),
-                  _InlineAction(
-                    icon: Codicons.repoFetch,
-                    tooltip: l10n.scmFetch,
-                    onPressed: () => unawaited(_run(git.fetch)),
-                  ),
-                  _InlineAction(
-                    icon: Codicons.refresh,
-                    tooltip: l10n.commonRefresh,
-                    onPressed: () => unawaited(_run(git.refresh)),
-                  ),
-                  _InlineAction(
-                    icon: Codicons.ellipsis,
-                    tooltip: l10n.commonMoreActions,
-                    onPressed: () => unawaited(
-                      _repositoryMenu(git, Offset.zero, _rowEndAnchor(context)),
-                    ),
-                  ),
-                ],
+            _InlineAction(
+              icon: Codicons.check,
+              tooltip: _withCommitKeys(l10n.scmCommit),
+              onPressed: () => unawaited(_commit(repo: git)),
+            ),
+            _InlineAction(
+              icon: Codicons.repoFetch,
+              tooltip: l10n.scmFetch,
+              onPressed: () => unawaited(_run(git.fetch)),
+            ),
+            _InlineAction(
+              icon: Codicons.refresh,
+              tooltip: l10n.commonRefresh,
+              onPressed: () => unawaited(_run(git.refresh)),
+            ),
+            _InlineAction(
+              icon: Codicons.ellipsis,
+              tooltip: l10n.commonMoreActions,
+              onPressed: () => unawaited(
+                _repositoryMenu(git, Offset.zero, _rowEndAnchor(context)),
               ),
             ),
           ],
@@ -2506,7 +2460,7 @@ class IdeScmViewState extends State<IdeScmView>
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: CodeFont.explorerFontSize,
+                  fontSize: 13,
                   color: themeColors['sideBar.foreground'],
                 ),
               ),
@@ -3420,7 +3374,7 @@ class IdeGitGraph extends StatelessWidget {
                             TextSpan(
                               text: '  ${commit.author}',
                               style: TextStyle(
-                                fontSize: CodeFont.explorerFontSize * .9,
+                                fontSize: 13 * .9,
                                 color: colors['descriptionForeground'],
                                 fontWeight: current ? FontWeight.w600 : null,
                               ),
@@ -3430,7 +3384,7 @@ class IdeGitGraph extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: CodeFont.explorerFontSize,
+                        fontSize: 13,
                         color: colors['sideBar.foreground'],
                       ),
                     ),
@@ -3565,7 +3519,7 @@ class _Welcome extends StatelessWidget {
           child: Text(
             text,
             style: TextStyle(
-              fontSize: CodeFont.explorerFontSize,
+              fontSize: 13,
               height: 1.4,
               color: themeColors['sideBar.foreground'],
             ),
@@ -3696,7 +3650,7 @@ class _SplitButtonState extends State<_SplitButton> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: CodeFont.explorerFontSize,
+                      fontSize: 13,
                       height: 18 / 13,
                       color: foreground,
                     ),
@@ -3706,7 +3660,7 @@ class _SplitButtonState extends State<_SplitButton> {
                   Text(
                     ' $count',
                     style: TextStyle(
-                      fontSize: CodeFont.explorerFontSize,
+                      fontSize: 13,
                       height: 18 / 13,
                       color: foreground,
                     ),
@@ -3847,10 +3801,7 @@ class IdeGitRefBadge extends StatelessWidget {
                     ref.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: CodeFont.explorerFontSize - 1,
-                      color: foreground,
-                    ),
+                    style: TextStyle(fontSize: 12, color: foreground),
                   ),
                 ),
               ),
@@ -3890,10 +3841,7 @@ class IdeCommitHover extends StatelessWidget {
     final colors = themeColors;
     final foreground = colors['editorHoverWidget.foreground'];
     final border = colors['editorHoverWidget.border'];
-    final text = TextStyle(
-      fontSize: CodeFont.explorerFontSize,
-      color: foreground,
-    );
+    final text = TextStyle(fontSize: 13, color: foreground);
     if (commit.id == ideIncomingChangesId ||
         commit.id == ideOutgoingChangesId) {
       return Text(_subject(commit, context.l10n), style: text);
@@ -4231,10 +4179,7 @@ class _RepositoryBranch extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: CodeFont.explorerFontSize - 1,
-                color: color,
-              ),
+              style: TextStyle(fontSize: 12, color: color),
             ),
           ),
         ],

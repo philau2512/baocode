@@ -70,8 +70,6 @@ class _WorkbenchSashState extends State<WorkbenchSash> {
   bool _hover = false;
   bool _dragging = false;
   double _start = 0;
-  double _lastDelta = 0;
-  DateTime _lastUpdate = DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Over the window while dragging, with the sash's cursor: the pointer
   /// leaves the sash where it stops, and the cursor goes with it rather
@@ -100,8 +98,6 @@ class _WorkbenchSashState extends State<WorkbenchSash> {
 
   void _begin(DragStartDetails details) {
     _start = _along(details.globalPosition);
-    _lastDelta = 0;
-    _lastUpdate = DateTime.now();
     widget.onStart();
     setState(() => _dragging = true);
     if (Overlay.maybeOf(context) case final overlay?) {
@@ -112,20 +108,8 @@ class _WorkbenchSashState extends State<WorkbenchSash> {
     }
   }
 
-  void _onDragUpdate(DragUpdateDetails details) {
-    final delta = _along(details.globalPosition) - _start;
-    _lastDelta = delta;
-    final now = DateTime.now();
-    // Throttle resize events to at most once every 16ms (~60 FPS) to prevent UI thread flooding.
-    if (now.difference(_lastUpdate).inMilliseconds >= 16) {
-      _lastUpdate = now;
-      widget.onDrag(delta);
-    }
-  }
-
   void _end() {
     _removeShield();
-    widget.onDrag(_lastDelta);
     setState(() => _dragging = false);
     widget.onEnd?.call();
   }
@@ -141,6 +125,8 @@ class _WorkbenchSashState extends State<WorkbenchSash> {
   Widget build(BuildContext context) {
     final active = _hover || _dragging;
     final horizontal = widget.axis == Axis.horizontal;
+    void update(DragUpdateDetails details) =>
+        widget.onDrag(_along(details.globalPosition) - _start);
     return MouseRegion(
       cursor: widget.cursor,
       onEnter: (_) => setState(() => _hover = true),
@@ -149,11 +135,11 @@ class _WorkbenchSashState extends State<WorkbenchSash> {
         behavior: HitTestBehavior.opaque,
         dragStartBehavior: DragStartBehavior.down,
         onHorizontalDragStart: horizontal ? _begin : null,
-        onHorizontalDragUpdate: horizontal ? _onDragUpdate : null,
+        onHorizontalDragUpdate: horizontal ? update : null,
         onHorizontalDragEnd: horizontal ? (_) => _end() : null,
         onHorizontalDragCancel: horizontal ? _end : null,
         onVerticalDragStart: horizontal ? null : _begin,
-        onVerticalDragUpdate: horizontal ? null : _onDragUpdate,
+        onVerticalDragUpdate: horizontal ? null : update,
         onVerticalDragEnd: horizontal ? null : (_) => _end(),
         onVerticalDragCancel: horizontal ? null : _end,
         onDoubleTap: widget.onReset,

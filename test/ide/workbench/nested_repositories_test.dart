@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baocode/ide/git/repository_scan.dart';
 import 'package:baocode/ide/ide_status_bar.dart';
-import 'package:baocode/ide/ide_workbench.dart';
 import 'package:baocode/ide/ide_workspace.dart';
 
 import '../git/fake_git.dart';
@@ -107,53 +106,45 @@ void main() {
     );
   });
 
-  testWidgets('Source Control lists the folder\'s own repository alone, the '
-      'one found in its subfolders once picked', (tester) async {
+  testWidgets('Source Control lists the repositories found in the folder, '
+      'and shows the one picked', (tester) async {
     final own = FakeGit(testRoot)..status = '## main\x00 M README.md\x00';
-    final appGit = (FakeGit(inRoot('app'))
-          ..status = '## dev\x00 M main.dart\x00?? new.dart\x00')
-        .repository();
+    final app = FakeGit(inRoot('app'))
+      ..status = '## dev\x00 M main.dart\x00?? new.dart\x00';
     await pumpWorkbench(
       tester,
       const {'README.md': '', 'app/main.dart': '', 'app/new.dart': ''},
       git: own.repository(),
       repositoryDetection: IdeRepositoryDetection(
         find: (_) async => [inRoot('app')],
-        open: (_) => appGit,
+        open: (_) => app.repository(),
       ),
     );
     await tester.pumpAndSettle();
 
     await chord(tester, LogicalKeyboardKey.keyG, control: true, shift: true);
     await tester.pumpAndSettle();
-    // The folder's own alone, under its header (#1316): its branch after its
-    // name, and its changes; the one found in its subfolders not.
+    // Every repository under its header in the local changes (#76): its
+    // branch after its name, and its changes.
     expect(find.text('Repositories'), findsNothing);
+    final appHeader = find.byKey(ValueKey('r:${inRoot('app')}')).first;
     expect(
       find.descendant(
-        of: find.byKey(ValueKey('r:$testRoot')).first,
+        of: appHeader,
         matching: find.textContaining(
-          RegExp(r'^project\s+main$'),
+          RegExp(r'^app\s+dev$'),
           findRichText: true,
         ),
       ),
       findsOneWidget,
     );
-    expect(find.byKey(ValueKey('r:${inRoot('app')}')), findsNothing);
     expect(find.text('README.md'), findsWidgets);
-    expect(find.text('new.dart'), findsNothing);
-
-    // Picked in the log's repository menu: its changes alone, and the
-    // status bar's branch.
-    final workspace = tester
-        .state<IdeWorkbenchState>(find.byType(IdeWorkbench))
-        .widget
-        .workspace;
-    workspace.selectRepository(appGit);
-    await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey('r:${inRoot('app')}')), findsOneWidget);
     expect(find.text('new.dart'), findsOneWidget);
-    expect(find.text('README.md'), findsNothing);
+
+    // The one clicked is the one shown (the status bar's branch).
+    expect(_statusBar('dev'), findsNothing);
+    await tester.tap(appHeader);
+    await tester.pumpAndSettle();
     expect(_statusBar('dev'), findsOneWidget);
   });
 }

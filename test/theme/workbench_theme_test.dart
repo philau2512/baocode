@@ -236,34 +236,6 @@ void main() {
     expect(migrateThemeSettingsId('Kimbie Dark'), 'Kimbie Dark');
   });
 
-  test('a dark theme with the drab stock inline code shows it yellow', () async {
-    final previous = WorkbenchThemeService.instance;
-    final themes = WorkbenchThemeService();
-    WorkbenchThemeService.instance = themes;
-    addTearDown(() => WorkbenchThemeService.instance = previous);
-
-    // Dark Modern's stock gray on a gray box: the chat's yellow instead.
-    await themes.setColorTheme('Dark Modern');
-    await pumpEventQueue();
-    expect(
-      themes.colors['textPreformat.foreground'],
-      const Color(0xFFD0D0D0),
-    );
-    expect(AppColors.inlineCode, const Color(0xFFE5C07B));
-    expect(AppColors.inlineCodeBackground.a, 0);
-
-    // A theme that picks its own colors keeps them: Bao Dark's yellow is
-    // its own, Obsidian Indigo's white on indigo is its design.
-    await themes.setColorTheme('Bao Dark');
-    await pumpEventQueue();
-    expect(AppColors.inlineCode, const Color(0xFFE5C07B));
-    expect(AppColors.inlineCodeBackground.a, 0);
-    await themes.setColorTheme('Obsidian Indigo');
-    await pumpEventQueue();
-    expect(AppColors.inlineCode, const Color(0xFFF4F6FA));
-    expect(AppColors.inlineCodeBackground.a, isNot(0));
-  });
-
   test('a choice is kept and restored on the next start', () async {
     final store = MemoryPreferenceStore({'kernel': 'kept'});
     final workspace = Workspace(preferences: store);

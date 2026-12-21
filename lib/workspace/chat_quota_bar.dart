@@ -759,7 +759,6 @@ class _AccountQuota extends StatelessWidget {
                 states.join(' · '),
                 style: TextStyle(color: AppColors.caution, fontSize: 11),
               ),
-            if (usage != null && usage.windows.isNotEmpty) _sectionDivider(),
             if (usage == null || usage.windows.isEmpty)
               Text(l10n.modelsAccountQuotaUnknown, style: faint)
             else
@@ -778,30 +777,19 @@ class _AccountQuota extends StatelessWidget {
                   fontSize: 11,
                 ),
               ),
-            if (usage != null) ...[
-              _sectionDivider(),
+            if (usage != null)
               Text(
                 l10n.modelsQuotaLastUpdated(
                   resetTime(usage.at.toLocal(), l10n, now: now),
                 ),
                 style: faint,
               ),
-            ],
           ],
         ),
       ),
     );
   }
 }
-
-/// A hairline that separates one block of the quota card from the next.
-Widget _sectionDivider() => Padding(
-  padding: const EdgeInsets.symmetric(vertical: 6),
-  child: Container(
-    height: 1,
-    color: AppColors.textFaint.withValues(alpha: 0.18),
-  ),
-);
 
 /// A window: a bar of what is left, how much, and when it starts over.
 class _WindowLine extends StatelessWidget {
@@ -821,61 +809,49 @@ class _WindowLine extends StatelessWidget {
         : AppColors.added;
     final style = TextStyle(color: AppColors.textMuted, fontSize: 11);
     return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(
         children: [
-          Row(
-            children: [
-              SizedBox(
-                width: window.name == null ? 52 : 112,
-                child: Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
-                ),
-              ),
-              Container(
-                width: 72,
-                height: 4,
-                alignment: AlignmentDirectional.centerStart,
+          SizedBox(
+            width: window.name == null ? 52 : 112,
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
+          Container(
+            width: 72,
+            height: 4,
+            alignment: AlignmentDirectional.centerStart,
+            decoration: BoxDecoration(
+              color: AppColors.textFaint.withValues(alpha: 0.3),
+              borderRadius: BorderRadius.circular(2),
+            ),
+            child: FractionallySizedBox(
+              widthFactor: left / 100,
+              child: Container(
                 decoration: BoxDecoration(
-                  color: AppColors.textFaint.withValues(alpha: 0.3),
+                  color: color,
                   borderRadius: BorderRadius.circular(2),
                 ),
-                child: FractionallySizedBox(
-                  widthFactor: left / 100,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: color,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  l10n.modelsQuotaRemaining(left.round()),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style,
-                ),
-              ),
-            ],
-          ),
-          if (window.resetsAt case final at?)
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Text(
-                quotaResets(l10n, at, DateTime.now()),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: style,
               ),
             ),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              [
+                l10n.modelsQuotaRemaining(left.round()),
+                if (window.resetsAt case final at?)
+                  quotaResets(l10n, at, DateTime.now()),
+              ].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
         ],
       ),
     );

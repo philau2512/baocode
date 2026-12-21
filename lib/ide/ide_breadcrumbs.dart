@@ -1,9 +1,6 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
-import '../theme/code_font.dart';
 import '../theme/codicons.dart';
 import '../theme/material_file_icons.dart';
 import '../theme/theme_optical_widgets.dart';
@@ -138,21 +135,15 @@ class _CrumbState extends State<_Crumb> {
                 ),
                 const SizedBox(width: 4),
               ],
-              ListenableBuilder(
-                listenable: Listenable.merge([
-                  CodeFont.explorerSize,
-                  CodeFont.chatFontSize,
-                ]),
-                builder: (context, _) => Text(
-                  widget.name,
-                  // Hovered, `breadcrumb.focusForeground`; the file stands out
-                  // in it too.
-                  style: TextStyle(
-                    fontSize: math.max(10.0, CodeFont.explorerFontSize - 1.5),
-                    color: _hover || widget.isFile
-                        ? themeColors['breadcrumb.focusForeground']
-                        : themeColors['breadcrumb.foreground'],
-                  ),
+              Text(
+                widget.name,
+                // Hovered, `breadcrumb.focusForeground`; the file stands out
+                // in it too.
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: _hover || widget.isFile
+                      ? themeColors['breadcrumb.focusForeground']
+                      : themeColors['breadcrumb.foreground'],
                 ),
               ),
             ],

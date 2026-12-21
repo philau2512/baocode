@@ -3,8 +3,7 @@
 // (`publisher.name-version/` folders listed in `extensions.json`), so the
 // folder is VS Code's as much as BaoCode's. No extension code runs: their
 // `contributes.themes`, `iconThemes`, `colors` and `icons` apply to the
-// workbench ([apply]), and their `contributes.languages`/`grammars` go to
-// the editor's TextMate highlighting ([ExtensionLanguages]).
+// workbench ([apply]).
 
 import 'dart:async';
 import 'dart:convert';
@@ -21,7 +20,6 @@ import 'adapters/theme_extension_adapter.dart';
 import 'capabilities/capability_analysis.dart';
 import 'gallery/extension_management_backend.dart';
 import 'gallery/open_vsx_client.dart';
-import 'languages/extension_languages.dart';
 import 'ui/extensions_model.dart';
 import 'vsix/extension_files.dart';
 import 'vsix/vsix_reader.dart';
@@ -48,7 +46,6 @@ class ThemeExtensions
     required this.enablement,
     this.locale,
     ThemeExtensionAdapterRegistry? adapters,
-    this.languages,
   }) : adapters = adapters ?? ThemeExtensionAdapterRegistry.instance;
 
   /// Those of the data folder [dataDirectory]: `extensions/`, the Open VSX
@@ -71,7 +68,6 @@ class ThemeExtensions
       ),
     ),
     locale: locale,
-    languages: ExtensionLanguages(),
   );
 
   /// `<data>/extensions/`.
@@ -88,10 +84,6 @@ class ThemeExtensions
 
   /// Pluggable adapters translating extension settings into theme overrides.
   final ThemeExtensionAdapterRegistry adapters;
-
-  /// Reads the enabled extensions' `contributes.languages`/`grammars` into
-  /// the editor's highlighting ([apply]); null leaves them alone.
-  final ExtensionLanguages? languages;
 
   static const _disabledKey = 'extensionsIdentifiers/disabled';
 
@@ -206,11 +198,9 @@ class ThemeExtensions
     final manifest = package.manifest;
     final String folder;
     try {
-      if (!analyzeExtensionCapabilities(manifest, adapters: adapters)
-          .installable) {
+      if (!hasThemes(manifest)) {
         throw ThemeExtensionException(
-          '${manifest.id} has no color theme, file icon theme or language '
-          'grammar',
+          '${manifest.id} has no color theme or file icon theme',
         );
       }
       folder = p.join(directory, manifest.installFolderName);
@@ -366,14 +356,6 @@ class ThemeExtensions
       FileIconThemeService.instance.setExtensionThemes(
         contributions('iconThemes'),
       ),
-    ]);
-    await languages?.apply([
-      for (final (:id, :location, :contributes) in manifests)
-        (
-          id: id,
-          folder: location,
-          contributes: contributes.cast<String, Object?>(),
-        ),
     ]);
   }
 

@@ -221,7 +221,6 @@ class MarkdownCodeBlock extends StatelessWidget {
     required this.code,
     this.language,
     this.onPreview,
-    this.renderMarkdown,
   });
 
   final String code;
@@ -230,18 +229,9 @@ class MarkdownCodeBlock extends StatelessWidget {
   /// Back to what the source draws (a diagram), from the title.
   final VoidCallback? onPreview;
 
-  /// Renders a markdown block's source, for the title's preview toggle;
-  /// null where the source is not markdown to render (a citation, a
-  /// diagram's fallback).
-  final Widget Function(String code)? renderMarkdown;
-
   @override
-  Widget build(BuildContext context) => _CodeCard(
-    code: code,
-    language: language,
-    onPreview: onPreview,
-    renderMarkdown: renderMarkdown,
-  );
+  Widget build(BuildContext context) =>
+      _CodeCard(code: code, language: language, onPreview: onPreview);
 }
 
 /// A markdown quote, outlined without a fill: its [child] (the quote rendered)
@@ -337,14 +327,12 @@ class _CodeCard extends StatefulWidget {
     this.citation,
     this.language,
     this.onPreview,
-    this.renderMarkdown,
   });
 
   final String code;
   final CodeCitation? citation;
   final String? language;
   final VoidCallback? onPreview;
-  final Widget Function(String code)? renderMarkdown;
 
   @override
   State<_CodeCard> createState() => _CodeCardState();
@@ -357,9 +345,6 @@ class _CodeCardState extends State<_CodeCard> with SidewaysWrap {
   bool _expanded = true;
   bool _hovered = false;
   bool _copied = false;
-
-  /// Its markdown shown rendered, not as source (the title's preview).
-  bool _preview = false;
   Timer? _copiedTimer;
 
   CodeColorizer? _colorize;
@@ -479,14 +464,6 @@ class _CodeCardState extends State<_CodeCard> with SidewaysWrap {
         _ => false,
       };
 
-  /// A markdown block whose source can be shown rendered (the preview).
-  bool get _previewable =>
-      widget.renderMarkdown != null &&
-      switch (widget.language?.toLowerCase()) {
-        'markdown' || 'md' => true,
-        _ => false,
-      };
-
   @override
   Widget build(BuildContext context) {
     // Built again for a new theme: its colors for the code.
@@ -539,7 +516,7 @@ class _CodeCardState extends State<_CodeCard> with SidewaysWrap {
                     _title(context),
                     if (_expanded) ...[
                       Divider(height: 1, thickness: 1, color: line),
-                      if (_preview && _previewable) _previewBody() else _body(),
+                      _body(),
                     ],
                   ],
                 ),
@@ -564,12 +541,6 @@ class _CodeCardState extends State<_CodeCard> with SidewaysWrap {
         onTap: _copy,
       ),
     ),
-  );
-
-  /// The block's markdown, rendered, for the title's preview toggle.
-  Widget _previewBody() => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-    child: widget.renderMarkdown!(widget.code),
   );
 
   /// The chevron and the empty space fold it; the file opens it there.
@@ -622,27 +593,8 @@ class _CodeCardState extends State<_CodeCard> with SidewaysWrap {
                 if (widget.onPreview case final onPreview?)
                   CodeBlockIconButton(
                     icon: Codicons.preview,
-                    label: l10n.sidePanelPreview,
                     tooltip: l10n.sidePanelPreview,
                     onTap: onPreview,
-                  ),
-                if (_previewable)
-                  CodeBlockIconButton(
-                    icon: _preview ? Codicons.code : Codicons.preview,
-                    label: l10n.sidePanelPreview,
-                    active: _preview,
-                    tooltip: l10n.sidePanelPreview,
-                    onTap: () => setState(() {
-                      _preview = !_preview;
-                      if (_preview) _expanded = true;
-                    }),
-                  ),
-                if (_expanded && !_preview)
-                  CodeBlockIconButton(
-                    icon: Codicons.wordWrap,
-                    label: l10n.codeWrap,
-                    tooltip: l10n.menuWordWrap,
-                    onTap: toggleWrap,
                   ),
                 _copyButton(context),
               ],
@@ -1355,28 +1307,18 @@ class _ConditionalSecondaryTapRecognizer extends TapGestureRecognizer {
   }
 }
 
-/// A small icon button of a code card's title, or a diagram's toolbar. With a
-/// [label], its word shows beside the glyph (Word Wrap, Preview), so the
-/// action reads at a glance rather than only on hover.
+/// A small icon button of a code card's title, or a diagram's toolbar.
 class CodeBlockIconButton extends StatelessWidget {
   const CodeBlockIconButton({
     super.key,
     required this.icon,
     required this.tooltip,
     required this.onTap,
-    this.label,
-    this.active = false,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
-
-  /// A word shown after the glyph; none where only the glyph fits.
-  final String? label;
-
-  /// Kept lit: the toggle it drives is on (a preview shown).
-  final bool active;
 
   @override
   Widget build(BuildContext context) => IdeHover(
@@ -1387,54 +1329,32 @@ class CodeBlockIconButton extends StatelessWidget {
       label: tooltip,
       child: HoverBuilder(
         cursor: SystemMouseCursors.click,
-        builder: (context, hovered) {
-          final lit = hovered || active;
-          final tint = lit
-              ? (ThemeSurfaceStyle.current != null
-                    ? AppColors.textPrimary
-                    : AppColors.text)
-              : AppColors.textMuted;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onTap,
-            child: OpticalControlSurface(
-              tier: OpticalControlTier.ghost,
-              hovered: hovered,
-              selected: active,
-              height: 22,
-              width: label == null ? 22 : null,
-              padding: label == null
-                  ? null
-                  : const EdgeInsets.symmetric(horizontal: 6),
-              alignment: label == null ? null : Alignment.center,
+        builder: (context, hovered) => GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: OpticalControlSurface(
+            tier: OpticalControlTier.ghost,
+            hovered: hovered,
+            width: 22,
+            height: 22,
+            borderRadius: BorderRadius.circular(5),
+            fallbackDecoration: BoxDecoration(
+              color: hovered
+                  ? themeColors['toolbar.hoverBackground']
+                  : Colors.transparent,
               borderRadius: BorderRadius.circular(5),
-              fallbackDecoration: BoxDecoration(
-                color: lit
-                    ? themeColors['toolbar.hoverBackground']
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: label == null
-                  ? Icon(icon, size: 14, color: tint)
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(icon, size: 14, color: tint),
-                        const SizedBox(width: 4),
-                        Text(
-                          label!,
-                          style: TextStyle(
-                            fontSize: 11,
-                            height: 1,
-                            fontWeight: FontWeight.w500,
-                            color: tint,
-                          ),
-                        ),
-                      ],
-                    ),
             ),
-          );
-        },
+            child: Icon(
+              icon,
+              size: 14,
+              color: hovered
+                  ? (ThemeSurfaceStyle.current != null
+                        ? AppColors.textPrimary
+                        : AppColors.text)
+                  : AppColors.textMuted,
+            ),
+          ),
+        ),
       ),
     ),
   );
