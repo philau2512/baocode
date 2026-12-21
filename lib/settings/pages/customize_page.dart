@@ -124,8 +124,8 @@ class _CustomizeSettingsPageState extends State<CustomizeSettingsPage> {
       projects: projects,
       project: projects.firstOrNull,
       showTitleBar: false,
-      kind: kind,
-      pluginId: pluginId,
+      kind: widget.kind,
+      pluginId: widget.pluginId,
       onClose: () {},
     );
 
