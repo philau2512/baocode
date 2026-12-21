@@ -20,6 +20,8 @@ class CustomizeSettingsPage extends StatefulWidget {
     super.key,
     required this.customizations,
     this.workspace,
+    this.kind = CustomizationKind.skills,
+    this.pluginId,
   });
 
   /// Claude Code's customizations; none where there are no files (the web).
@@ -27,6 +29,13 @@ class CustomizeSettingsPage extends StatefulWidget {
 
   /// The projects whose customizations show beside the user's.
   final Workspace? workspace;
+
+  /// Initial category selected in [CustomizeView].
+  final CustomizationKind kind;
+
+  /// Optional plugin id to pre-select when [kind] is
+  /// [CustomizationKind.plugins].
+  final String? pluginId;
 
   @override
   State<CustomizeSettingsPage> createState() => _CustomizeSettingsPageState();
@@ -115,7 +124,8 @@ class _CustomizeSettingsPageState extends State<CustomizeSettingsPage> {
       projects: projects,
       project: projects.firstOrNull,
       showTitleBar: false,
-      kind: CustomizationKind.skills,
+      kind: kind,
+      pluginId: pluginId,
       onClose: () {},
     );
 
