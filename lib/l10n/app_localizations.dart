@@ -2194,6 +2194,12 @@ abstract class AppLocalizations {
   /// **'Word Wrap'**
   String get menuWordWrap;
 
+  /// No description provided for @codeWrap.
+  ///
+  /// In en, this message translates to:
+  /// **'Wrap'**
+  String get codeWrap;
+
   /// No description provided for @cmdToggleMinimap.
   ///
   /// In en, this message translates to:
@@ -10325,6 +10331,42 @@ abstract class AppLocalizations {
   /// **'e.g. .git, node_modules, *.log'**
   String get explorerExcludeSettingPlaceholder;
 
+  /// No description provided for @explorerLineCountSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Explorer line count'**
+  String get explorerLineCountSetting;
+
+  /// No description provided for @explorerLineCountSettingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Display compact line counts on files in the Explorer tree.'**
+  String get explorerLineCountSettingDescription;
+
+  /// No description provided for @explorerLineCountMinLinesSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum lines to display'**
+  String get explorerLineCountMinLinesSetting;
+
+  /// No description provided for @explorerLineCountMinLinesSettingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Only show line count badges for files with at least this many lines (0 shows for all).'**
+  String get explorerLineCountMinLinesSettingDescription;
+
+  /// No description provided for @explorerLineCountMaxFileSizeSetting.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum file size (MB)'**
+  String get explorerLineCountMaxFileSizeSetting;
+
+  /// No description provided for @explorerLineCountMaxFileSizeSettingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip line counting for files larger than this to preserve performance.'**
+  String get explorerLineCountMaxFileSizeSettingDescription;
+
   /// No description provided for @explorerCompactFoldersSetting.
   ///
   /// In en, this message translates to:
@@ -13943,6 +13985,84 @@ abstract class AppLocalizations {
   /// **'Interface size: {percent}%'**
   String appearanceSettingsUiScaleLabel(String percent);
 
+  /// No description provided for @appearanceSettingsUiFont.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface Font'**
+  String get appearanceSettingsUiFont;
+
+  /// No description provided for @appearanceSettingsUiFontDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The font the interface and chat text are drawn in. Default uses the system font, or pick a preset installed on this machine.'**
+  String get appearanceSettingsUiFontDescription;
+
+  /// No description provided for @appearanceSettingsUiFontDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get appearanceSettingsUiFontDefault;
+
+  /// No description provided for @appearanceSettingsUiFontLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Interface font: {font}'**
+  String appearanceSettingsUiFontLabel(String font);
+
+  /// No description provided for @appearanceSettingsChatFontSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat Font Size'**
+  String get appearanceSettingsChatFontSize;
+
+  /// No description provided for @appearanceSettingsChatFontSizeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The font size of messages and replies in the conversation, scaled with the interface size.'**
+  String get appearanceSettingsChatFontSizeDescription;
+
+  /// No description provided for @appearanceSettingsChatFontSizeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Chat font size: {size}'**
+  String appearanceSettingsChatFontSizeLabel(String size);
+
+  /// No description provided for @appearanceSettingsExplorerSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Explorer Font Size'**
+  String get appearanceSettingsExplorerSize;
+
+  /// No description provided for @appearanceSettingsExplorerSizeDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The font size of file and folder names in the explorer. By default it follows the chat font size; it can be set on its own.'**
+  String get appearanceSettingsExplorerSizeDescription;
+
+  /// No description provided for @appearanceSettingsExplorerSizeFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow Chat Font Size'**
+  String get appearanceSettingsExplorerSizeFollow;
+
+  /// No description provided for @appearanceSettingsExplorerSizeCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get appearanceSettingsExplorerSizeCustom;
+
+  /// No description provided for @appearanceSettingsExplorerSizeValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom Size'**
+  String get appearanceSettingsExplorerSizeValue;
+
+  /// No description provided for @appearanceSettingsExplorerSizeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Explorer font size: {size}'**
+  String appearanceSettingsExplorerSizeLabel(String size);
+
   /// No description provided for @appearanceSettingsTerminalSize.
   ///
   /// In en, this message translates to:
@@ -14996,7 +15116,7 @@ abstract class AppLocalizations {
   /// No description provided for @extsCapabilityFullDetail.
   ///
   /// In en, this message translates to:
-  /// **'Its color or file icon themes all apply.'**
+  /// **'Its themes, language grammars and file associations all apply.'**
   String get extsCapabilityFullDetail;
 
   /// No description provided for @extsCapabilityPartial.
@@ -15008,7 +15128,7 @@ abstract class AppLocalizations {
   /// No description provided for @extsCapabilityPartialDetail.
   ///
   /// In en, this message translates to:
-  /// **'Its themes apply; the rest of it does nothing in BaoCode.'**
+  /// **'Its themes, grammars and languages apply; the rest of it does nothing in BaoCode.'**
   String get extsCapabilityPartialDetail;
 
   /// No description provided for @extsEngineIncompatible.
@@ -15374,7 +15494,7 @@ abstract class AppLocalizations {
   /// No description provided for @extsCapabilityUnsupportedDetail.
   ///
   /// In en, this message translates to:
-  /// **'It has no color or file icon theme: BaoCode only uses themes from extensions.'**
+  /// **'It has no color theme, file icon theme or language grammar: BaoCode only uses those from extensions.'**
   String get extsCapabilityUnsupportedDetail;
 
   /// No description provided for @extsFindingCode.
@@ -15406,6 +15526,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Language Servers'**
   String get extsTabLanguageServers;
+
+  /// No description provided for @extsNoLanguageServer.
+  ///
+  /// In en, this message translates to:
+  /// **'No language server in BaoCode\'s catalog serves these languages yet: the extension\'s highlighting applies, its code does not run.'**
+  String get extsNoLanguageServer;
 
   /// No description provided for @sidebarAllHosts.
   ///
@@ -16588,6 +16714,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'⌘Enter'**
   String get generalSettingsComposerSendCmdEnter;
+
+  /// No description provided for @generalSettingsScmViewStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'Source Control view'**
+  String get generalSettingsScmViewStyle;
+
+  /// No description provided for @generalSettingsScmViewStyleDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the layout the Source Control view opens with: the Git log (JetBrains) or the Changes and Graph panes (VS Code).'**
+  String get generalSettingsScmViewStyleDescription;
+
+  /// No description provided for @generalSettingsReviewAutoAdvance.
+  ///
+  /// In en, this message translates to:
+  /// **'Move to the next file after Keep or Undo'**
+  String get generalSettingsReviewAutoAdvance;
+
+  /// No description provided for @generalSettingsReviewAutoAdvanceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'When you keep or undo a file\'s agent changes, open the next file that still has changes pending. Turn it off to stay on the file you just handled instead of jumping ahead.'**
+  String get generalSettingsReviewAutoAdvanceDescription;
+
+  /// No description provided for @generalSettingsScmViewJetbrains.
+  ///
+  /// In en, this message translates to:
+  /// **'JetBrains'**
+  String get generalSettingsScmViewJetbrains;
+
+  /// No description provided for @generalSettingsScmViewVscode.
+  ///
+  /// In en, this message translates to:
+  /// **'VS Code'**
+  String get generalSettingsScmViewVscode;
 
   /// No description provided for @generalSettingsComposerPolish.
   ///

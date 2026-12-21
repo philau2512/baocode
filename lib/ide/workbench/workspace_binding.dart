@@ -62,6 +62,9 @@ class WorkspaceBinding {
     workspace.onSourceError = _host.report;
     workspace.layout.terminals = _terminals.terminals != null;
     _explorer.attach(workspace);
+    workspace.onSaved = (path) {
+      _explorer.controller.lineCount.invalidate(path);
+    };
     _language.attach(workspace);
     _services.get<ProblemsService>().clear();
     _services.get<ReferencesService>().clear();
@@ -168,8 +171,11 @@ class WorkspaceBinding {
     // the side bar.
     _layout.layout.showEditor();
     // In the Git log's place, which has the editor's: the explorer's view
-    // back beside it.
-    if (_layout.view == IdeSideView.sourceControl && !_attaching) {
+    // back beside it. The traditional VS Code view keeps its side bar, so
+    // an editor opened does not leave it.
+    if (_layout.view == IdeSideView.sourceControl &&
+        !_scm.usesVscodeStyle &&
+        !_attaching) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (_host.context != null &&
             _layout.view == IdeSideView.sourceControl) {

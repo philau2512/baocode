@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -6,6 +8,7 @@ import '../chat/composer/file_drag.dart';
 import '../chat/widgets/inline_rename_field.dart';
 import '../keybindings/keybinding_service.dart';
 import '../l10n/l10n.dart';
+import '../theme/code_font.dart';
 import '../theme/codicons.dart';
 import '../theme/material_file_icons.dart';
 import '../theme/theme_optical_widgets.dart';
@@ -14,6 +17,7 @@ import '../theme/workbench_theme.dart' show themeColors;
 import '../workspace/islands.dart';
 import '../workspace/window_controls.dart';
 import 'editor_minimap_setting.dart';
+import 'git/git_model.dart' show IdeGitDecoration;
 import 'host_paths.dart';
 import 'ide_hover.dart';
 import 'ide_menu.dart';
@@ -110,6 +114,7 @@ class IdeTabBar extends StatefulWidget {
     this.page,
     this.actions,
     this.onMove,
+    this.decorationOf,
   });
 
   final List<IdeDocument> documents;
@@ -143,6 +148,11 @@ class IdeTabBar extends StatefulWidget {
   /// After the tabs, before the active tab's switch and More Actions (an
   /// agent's change to its file: Undo and Keep).
   final Widget? actions;
+
+  /// A file's Git decoration, as the explorer's rows show it: its label in
+  /// the change's color, the change's letter after it; none for a path Git
+  /// does not mark.
+  final IdeGitDecoration? Function(String path)? decorationOf;
 
   static const height = IdeTabStrip.height;
 
@@ -370,6 +380,7 @@ class _IdeTabBarState extends State<IdeTabBar>
                             key: _keys.putIfAbsent(doc, GlobalKey.new),
                             doc: doc,
                             description: descriptions[doc],
+                            decoration: widget.decorationOf?.call(doc.path),
                             active: identical(doc, widget.active),
                             onSelect: () => widget.onSelect(doc),
                             onClose: () => widget.onClose(doc),
@@ -522,11 +533,15 @@ class _Tab extends StatelessWidget {
     required this.onSelect,
     required this.onClose,
     required this.onMenu,
+    this.decoration,
   });
 
   final IdeDocument doc;
   final String? description;
   final bool active;
+
+  /// Its file's Git decoration, as the explorer's row shows it.
+  final IdeGitDecoration? decoration;
   final VoidCallback onSelect;
   final VoidCallback onClose;
   final ValueChanged<Offset> onMenu;
@@ -534,6 +549,9 @@ class _Tab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    // A deleted file's label is struck through, and so is one Git says is
+    // gone.
+    final struck = doc.deleted || (decoration?.strikeThrough ?? false);
     final tabDescription = switch ((
       doc.isLocal ? l10n.sidebarThisMachine : null,
       description,
@@ -547,10 +565,30 @@ class _Tab extends StatelessWidget {
       icon: FileIcon(doc.path, size: 16),
       label: doc.deleted ? l10n.tabDeleted(doc.title) : doc.title,
       description: tabDescription,
-      // Upstream strikes a deleted file's label through.
-      labelStyle: doc.deleted
-          ? const TextStyle(decoration: TextDecoration.lineThrough)
-          : null,
+      // Upstream: the change's color, a deleted file's label struck
+      // through, and the change's letter after it.
+      labelStyle: decoration?.color == null && !struck ? null : TextStyle(
+        color: decoration?.color,
+        decoration: struck ? TextDecoration.lineThrough : null,
+        decorationColor: decoration?.color,
+      ),
+      trailing: switch (decoration?.letter) {
+        final letter? => ListenableBuilder(
+          listenable: Listenable.merge([
+            CodeFont.explorerSize,
+            CodeFont.chatFontSize,
+          ]),
+          builder: (context, _) => Text(
+            letter,
+            style: TextStyle(
+              fontSize: math.max(9.5, CodeFont.explorerFontSize - 1.5),
+              fontWeight: FontWeight.w600,
+              color: decoration?.color,
+            ),
+          ),
+        ),
+        null => null,
+      },
       active: active,
       mark: doc.dirty
           ? (color) => Center(
@@ -770,7 +808,15 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([
+      CodeFont.explorerSize,
+      CodeFont.chatFontSize,
+    ]),
+    builder: (context, _) => _buildTab(context),
+  );
+
+  Widget _buildTab(BuildContext context) {
     final active = widget.active;
     final mark = widget.mark;
     final onClose = widget.onClose;
@@ -803,9 +849,11 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
     final padding = small ? 8.0 : IdeEditorTab.padding;
     final iconSize = small ? 14.0 : IdeEditorTab.iconSize;
     final gap = small ? 5.0 : IdeEditorTab.gap;
-    final labelStyle = small
-        ? IdeEditorTab.labelStyleBase.copyWith(fontSize: 12)
-        : IdeEditorTab.labelStyleBase;
+    final baseSize = CodeFont.explorerFontSize;
+    final labelStyle = TextStyle(
+      fontSize: small ? math.max(10.0, baseSize - 1.0) : baseSize,
+    );
+    final descriptionSize = math.max(9.5, baseSize - 1.5);
     final closeSize = small ? 18.0 : 22.0;
     Widget tab = MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -935,7 +983,7 @@ class _IdeEditorTabState extends State<IdeEditorTab> {
                                       color: foreground.withValues(
                                         alpha: foreground.a * .7,
                                       ),
-                                      fontSize: 11,
+                                      fontSize: descriptionSize,
                                       decoration: TextDecoration.none,
                                     ),
                                   ),

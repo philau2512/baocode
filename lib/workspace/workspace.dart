@@ -23,6 +23,7 @@ import '../models/model_providers.dart';
 import '../theme/workbench_theme.dart' show ColorThemeStorage;
 import '../remote/remote_location.dart';
 import '../remote/ssh_host.dart' show SshHostState, SshHosts;
+import '../remote_mcp/remote_mcp_kernel.dart';
 import 'agent_title.dart';
 import 'chat_grid.dart';
 import 'editor_launcher.dart';
@@ -168,6 +169,11 @@ class AgentThread {
 
   /// Its session's id: none for a new agent until its first message.
   String? get id => (isOpen ? session.sessionId : null) ?? record?.id;
+
+  /// The runtime that owns this conversation, used by history filters and
+  /// labels without opening the session.
+  String get kernelId => _kernel.id;
+  String get kernelLabel => _kernel.label;
   String? get _id => id;
 
   /// A new agent of this run that nothing was sent to, nor named.
@@ -4152,6 +4158,43 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     );
     _add(thread);
     _listen(thread); // Opens it.
+    return thread;
+  }
+
+  /// Returns an open [AgentThread] backed by [kernel] for [project]
+  /// (creating and listing one if needed), so external Remote MCP tool calls
+  /// appear live in Baocode's chat view.
+  AgentThread ensureRemoteMcpThread(
+    Project project,
+    RemoteMcpKernel kernel, {
+    String title = 'Remote MCP',
+  }) {
+    for (final existing in _threads) {
+      if (existing.project.path == project.path &&
+          existing.kernelId == kernel.descriptor.id &&
+          existing.isOpen &&
+          identical(existing.session.kernel, kernel.descriptor)) {
+        return existing;
+      }
+    }
+    final cwd = project.path;
+    final thread = AgentThread._(
+      project: project,
+      kernel: kernel.descriptor,
+      title: title,
+      updatedAt: DateTime.now(),
+      open: () => ChatSession(
+        kernel: kernel.descriptor,
+        kernels: [kernel.descriptor, ...kernels],
+        kernelContext: KernelContext(
+          cwd: cwd,
+          workspace: () => _kernelWorkspace(cwd),
+        ),
+        historyCount: 0,
+      ),
+    );
+    _add(thread);
+    _listen(thread);
     return thread;
   }
 

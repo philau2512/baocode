@@ -180,6 +180,7 @@ class ClaudeCodeKernel
             emit: emit,
             nextSeq: () => nextSeq,
             goalSaid: _syncGoal,
+            root: _context.cwd,
             ownModel: _ownModel,
           )
           ..onForkedCommand = _followForked

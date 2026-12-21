@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../../ide/ide_hover.dart';
 import '../../ide/ide_quick_input.dart' show IdeKeycap;
 import '../../theme/app_theme.dart';
+import '../../theme/code_font.dart';
 import '../../theme/codicons.dart';
 import '../../theme/material_file_icons.dart';
 import '../../theme/pixel_snapped_text_scaler.dart';
@@ -23,6 +24,7 @@ import 'content_image.dart';
 import 'hover_scrollbar.dart';
 import 'inline_code.dart';
 import 'lazy_segment.dart';
+import 'markdown_alert.dart';
 import 'markdown_cjk.dart';
 import 'markdown_html.dart';
 import 'markdown_math.dart';
@@ -44,12 +46,16 @@ class MarkdownView extends StatefulWidget {
   /// [baseStyle] when null.
   final TextStyle? style;
 
-  static TextStyle get baseStyle =>
-      TextStyle(color: AppColors.text, fontSize: 13.5, height: 1.6);
+  static TextStyle get baseStyle => TextStyle(
+    color: AppColors.text.withValues(alpha: AppColors.text.a * 0.88),
+    fontSize: CodeFont.chatFontSize.value,
+    height: 1.6,
+  );
 
   /// Inline code's, its background painted by [InlineCodeText].
   static TextStyle get codeStyle =>
-      AppFonts.uiCodeStyle(12.5).copyWith(color: AppColors.inlineCode);
+      AppFonts.uiCodeStyle(CodeFont.chatFontSize.value - 1)
+          .copyWith(color: AppColors.inlineCode);
 
   /// The block syntaxes of its own, before GFM's: code citations and TeX.
   static const blockSyntaxes = <md.BlockSyntax>[
@@ -806,9 +812,24 @@ Widget? _block(
       return MarkdownCodeBlock(
         code: body,
         language: name == null || name.isEmpty ? null : name,
+        // A markdown block's source, rendered, for its preview toggle.
+        renderMarkdown: (source) => MarkdownView(source),
       );
     case 'blockquote':
       final children = node.children ?? const <md.Node>[];
+      // A GitHub alert (`> [!NOTE]`…) is the IDE's callout, not a quote
+      // card: the marker read as its type, the rest as its text.
+      if (_quoteAlert(children) case final alert?) {
+        return MarkdownAlertBlock(
+          type: alert.type,
+          style: style,
+          body: MarkdownBlocks(
+            nodes: alert.blocks,
+            style: style,
+            options: options,
+          ),
+        );
+      }
       return MarkdownQuoteBlock(
         // Its inner markdown (outer `>` stripped), falling back to rendered
         // text if the node did not come from [MarkdownView.document].
@@ -838,6 +859,34 @@ Widget? _block(
     default:
       return InlineCodeText(_inlines([node], style, options));
   }
+}
+
+/// GitHub's alert types a quote may open with (`> [!NOTE]`…).
+final _quoteAlertMarker = RegExp(
+  r'^\s*\[!(note|tip|important|warning|caution)\]\s*',
+  caseSensitive: false,
+);
+
+/// The alert a quote's [children] begin with: its type, and its blocks with
+/// the marker read off the first paragraph; null for a quote opening with
+/// none.
+({String type, List<md.Node> blocks})? _quoteAlert(List<md.Node> children) {
+  final first = children.firstOrNull;
+  if (first is! md.Element || first.tag != 'p') return null;
+  final inline = first.children ?? const <md.Node>[];
+  final lead = inline.firstOrNull;
+  if (lead is! md.Text) return null;
+  final marker = _quoteAlertMarker.firstMatch(lead.text);
+  if (marker == null) return null;
+  final rest = lead.text.substring(marker.end);
+  final paragraph = [if (rest.isNotEmpty) md.Text(rest), ...inline.skip(1)];
+  return (
+    type: marker[1]!.toLowerCase(),
+    blocks: [
+      if (paragraph.isNotEmpty) md.Element('p', paragraph),
+      ...children.skip(1),
+    ],
+  );
 }
 
 /// A list, numbered or not, whose items may hold blocks and nested lists.
@@ -1033,12 +1082,13 @@ class _TableState extends State<_Table> with SidewaysWrap {
     final wrap = effectiveWrapped;
     final table = Table(
       key: _table,
-      // Wrapped, columns shrink to fit the available width so cells wrap,
-      // capping each column's minimum width so long unbreakable tokens wrap
-      // instead of clipping columns off the right edge.
-      defaultColumnWidth: wrap
-          ? _WrappedColumnWidth(columns)
-          : const IntrinsicColumnWidth(),
+      // Wrapped, the columns share the width in proportion to their longest
+      // cell's text (floored so a short column still fits its words): the
+      // cells wrap to the width there is, rather than one column collapsing
+      // to a word a line while another runs wide as `IntrinsicColumnWidth`
+      // leaves it.
+      defaultColumnWidth: const IntrinsicColumnWidth(),
+      columnWidths: wrap ? _fitColumnWidths(rows, columns) : null,
       // The card draws the edge.
       border: TableBorder.symmetric(inside: line),
       children: [
@@ -1121,22 +1171,30 @@ class _TableState extends State<_Table> with SidewaysWrap {
   }
 }
 
-/// Like [IntrinsicColumnWidth] with `flex: 1`, but caps each column's minimum
-/// width at an equal share of the table's max width so long unbreakable tokens
-/// (URLs, paths) wrap inside their cell instead of overflowing and clipping
-/// columns off the right edge.
-class _WrappedColumnWidth extends IntrinsicColumnWidth {
-  const _WrappedColumnWidth(this.columns) : super(flex: 1);
-
-  final int columns;
-
-  @override
-  double minIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) {
-    final min = super.minIntrinsicWidth(cells, containerWidth);
-    return containerWidth.isFinite
-        ? math.min(min, containerWidth / columns)
-        : min;
-  }
+/// The wrapped table's column widths: each a [FlexColumnWidth] in proportion
+/// to its longest cell's text, floored at a share of the mean so a short
+/// column keeps room for its words while a long one takes the width it needs.
+/// Filling the table's max width exactly, the cells wrap to it rather than one
+/// column collapsing to a word a line as intrinsic widths leave it.
+Map<int, TableColumnWidth> _fitColumnWidths(
+  List<(bool, List<md.Element>)> rows,
+  int columns,
+) {
+  final lengths = [
+    for (var i = 0; i < columns; i++)
+      rows.fold<int>(
+        0,
+        (longest, row) => i < row.$2.length
+            ? math.max(longest, row.$2[i].textContent.length)
+            : longest,
+      ),
+  ];
+  final mean = lengths.reduce((a, b) => a + b) / columns;
+  final floor = math.max(mean * 0.4, 8.0);
+  return {
+    for (final (i, length) in lengths.indexed)
+      i: FlexColumnWidth(math.max(length.toDouble(), floor)),
+  };
 }
 
 TextSpan _inlines(
@@ -1220,22 +1278,16 @@ InlineSpan _inline(md.Node node, TextStyle style, MarkdownOptions options) {
         children: [
           if (options.codeIcon?.call(_unescape(node.textContent))
               case final icon?)
-            _linkIcon(
-              icon,
-              recognizer,
-              const EdgeInsets.only(left: 4, right: 3),
-            )
-          else
-            const TextSpan(text: ' '),
+            _linkIcon(icon, recognizer, const EdgeInsets.only(right: 3)),
           TextSpan(
-            text: '${_unescape(node.textContent)} ',
+            text: _unescape(node.textContent),
             recognizer: recognizer,
             mouseCursor: SystemMouseCursors.click,
           ),
         ],
       ),
       null => InlineCodeSpan(
-        text: ' ${_unescape(node.textContent)} ',
+        text: _unescape(node.textContent),
         style: MarkdownView.codeStyle,
       ),
     },
@@ -1386,13 +1438,28 @@ InlineSpan _linked(InlineSpan span, GestureRecognizer recognizer) =>
         :final horizontalPadding,
       ) =>
         InlineCodeSpan(
-          text: text,
-          style: style,
+          text:
+              text ??
+              (children != null && children.every((c) => c is TextSpan)
+                  ? children
+                        .whereType<TextSpan>()
+                        .map((t) => t.text)
+                        .join()
+                        .trim()
+                  : null),
+          style: (style ?? MarkdownView.codeStyle).copyWith(
+            color: AppColors.accent,
+          ),
           background: background,
           horizontalPadding: horizontalPadding,
           recognizer: recognizer,
           mouseCursor: SystemMouseCursors.click,
-          children: children == null
+          children:
+              text == null &&
+                  children != null &&
+                  children.every((c) => c is TextSpan)
+              ? null
+              : children == null
               ? null
               : [for (final child in children) _linked(child, recognizer)],
         ),

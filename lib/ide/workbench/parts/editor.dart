@@ -20,6 +20,7 @@ import '../../ide_commands.dart';
 import '../../ide_editor.dart';
 import '../../ide_tab_bar.dart';
 import '../../ide_welcome.dart';
+import '../../services/chat.dart';
 import '../../services/commands.dart';
 import '../../services/configuration.dart';
 import '../../services/debug_view.dart';
@@ -56,6 +57,10 @@ class EditorPart extends StatelessWidget {
         services.get<DebugViewService>(),
         services.get<ConfigurationService>(),
         KeybindingService.instance,
+        // The tabs' Git decorations (a change's color and letter).
+        ?options.workspace.git,
+        for (final (_, repository) in options.workspace.repositories)
+          repository,
       ]),
       builder: (context, _) => _area(context, services),
     );
@@ -103,6 +108,8 @@ class EditorPart extends StatelessWidget {
                 documents: workspace.documents,
                 active: pageShown ? null : active,
                 root: workspace.root,
+                decorationOf: (path) =>
+                    workspace.gitAt(path)?.decorations?.file(path),
                 onSelect: (doc) => unawaited(editors.select(doc)),
                 onClose: (doc) => unawaited(editors.close(doc)),
                 onAction: editors.tabAction,
@@ -250,6 +257,9 @@ class EditorPart extends StatelessWidget {
                                   formatOnSave: config.formatOnSave,
                                   debug: debug,
                                   agentEdits: options.agentEdits,
+                                  onAsk: services.get<ChatService>().canAsk
+                                      ? services.get<ChatService>().ask
+                                      : null,
                                 ),
                     ),
                   ),
@@ -257,7 +267,10 @@ class EditorPart extends StatelessWidget {
                   if (page != null)
                     Offstage(
                       offstage: !pageShown,
-                      child: ExtensionPageView(service: extensions),
+                      child: ExtensionPageView(
+                        service: extensions,
+                        language: language,
+                      ),
                     ),
                 ],
               ),

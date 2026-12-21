@@ -16,6 +16,9 @@ abstract final class CodeFont {
   static const sizeSettingKey = 'editor.fontSize';
   static const ligaturesSettingKey = 'editor.fontLigatures';
   static const uiScaleSettingKey = 'window.uiScale';
+  static const uiFontSettingKey = 'window.uiFontFamily';
+  static const chatFontSizeSettingKey = 'chat.fontSize';
+  static const explorerSizeSettingKey = 'explorer.fontSize';
   static const terminalSizeSettingKey = 'terminal.integrated.fontSize';
 
   /// The stack code is drawn in unless the setting names one. The first
@@ -40,6 +43,17 @@ abstract final class CodeFont {
     'Menlo',
     'Monaco',
     'Courier New',
+  ];
+
+  /// The families the Appearance page's UI font menu offers; null (Default)
+  /// uses the platform's own UI font.
+  static const uiFontPresets = <String>[
+    'Inter',
+    'Segoe UI Variable',
+    'Segoe UI',
+    'Roboto',
+    'SF Pro Text',
+    'Microsoft YaHei UI',
   ];
 
   /// The size the editor draws code at on macOS. Code is drawn from it:
@@ -79,6 +93,25 @@ abstract final class CodeFont {
   static const maxUiScale = 150;
   static const defaultUiScale = 100;
 
+  /// The chat prose's font size, and the slider's steps.
+  static const defaultChatFontSize = 13.5;
+  static const chatFontSizeSteps = <double>[
+    11,
+    12,
+    12.5,
+    13,
+    13.5,
+    14,
+    15,
+    16,
+    17,
+    18,
+  ];
+
+  /// The file explorer's rows: the chat's steps, and the chat's size until
+  /// `explorer.fontSize` names one of its own.
+  static const explorerFontSizeSteps = chatFontSizeSteps;
+
   /// What Zoom In and Zoom Out (⌘= and ⌘-) move the window's scale by.
   static const uiScaleStep = 2;
 
@@ -101,6 +134,24 @@ abstract final class CodeFont {
 
   /// The window's text scale, a percentage of the system's.
   static final ValueNotifier<int> uiScale = ValueNotifier(defaultUiScale);
+
+  /// The font family the window's own UI and chat prose are drawn in; null
+  /// (the default) uses the system UI font.
+  static final ValueNotifier<String?> uiFontFamily = ValueNotifier(null);
+
+  /// The font size chat prose is drawn at.
+  static final ValueNotifier<double> chatFontSize = ValueNotifier(
+    defaultChatFontSize,
+  );
+
+  /// The size the file explorer's rows are drawn at; null (the default)
+  /// follows the chat's.
+  static final ValueNotifier<double?> explorerSize = ValueNotifier(null);
+
+  /// What the file explorer's rows are drawn at: [explorerSize] when it is
+  /// set, the chat's size otherwise.
+  static double get explorerFontSize =>
+      explorerSize.value ?? chatFontSize.value;
 
   /// The size the terminal draws its text at; null (the default) for the
   /// window's text size, as [uiScale] moves it.
@@ -160,6 +211,48 @@ abstract final class CodeFont {
   static int? uiScaleSetting(int percent) =>
       percent == defaultUiScale ? null : percent;
 
+  /// [value] as settings.json has it: a font family name, with quotes and
+  /// blanks dropped; null for the system default.
+  static String? parseUiFontFamily(Object? value) {
+    if (value is! String) return null;
+    final cleaned = value.replaceAll(RegExp(r'''["']'''), '').trim();
+    return cleaned.isEmpty ? null : cleaned;
+  }
+
+  /// [family] as settings.json keeps it; null (not written) for the system
+  /// default.
+  static String? uiFontFamilySetting(String? family) {
+    final cleaned = family?.trim();
+    return cleaned == null || cleaned.isEmpty ? null : cleaned;
+  }
+
+  /// [value] as settings.json has it, clamped to [chatFontSizeSteps]'s range.
+  static double parseChatFontSize(Object? value) => switch (value) {
+    final num size when size.isFinite => size.toDouble().clamp(
+      chatFontSizeSteps.first,
+      chatFontSizeSteps.last,
+    ),
+    _ => defaultChatFontSize,
+  };
+
+  /// [size] as settings.json keeps it; null (not written) for
+  /// [defaultChatFontSize].
+  static double? chatFontSizeSetting(double size) =>
+      size == defaultChatFontSize ? null : size;
+
+  /// [value] as settings.json has it, clamped to [explorerFontSizeSteps]'
+  /// range; null (the chat's size) unless it is a number.
+  static double? parseExplorerSize(Object? value) => switch (value) {
+    final num size when size.isFinite => size.toDouble().clamp(
+      explorerFontSizeSteps.first,
+      explorerFontSizeSteps.last,
+    ),
+    _ => null,
+  };
+
+  /// [size] as settings.json keeps it; null (not written) for the chat's.
+  static double? explorerSizeSetting(double? size) => size;
+
   /// [value] as settings.json has it, clamped to [minSize]..[maxSize]; null
   /// (the window's text size) unless it is a number.
   static double? parseTerminalSize(Object? value) => switch (value) {
@@ -197,6 +290,9 @@ abstract final class CodeFont {
       size.value = parseSize(read(sizeSettingKey));
       ligatures.value = parseLigatures(read(ligaturesSettingKey));
       uiScale.value = parseUiScale(read(uiScaleSettingKey));
+      uiFontFamily.value = parseUiFontFamily(read(uiFontSettingKey));
+      chatFontSize.value = parseChatFontSize(read(chatFontSizeSettingKey));
+      explorerSize.value = parseExplorerSize(read(explorerSizeSettingKey));
       terminalSize.value = parseTerminalSize(read(terminalSizeSettingKey));
     }
 

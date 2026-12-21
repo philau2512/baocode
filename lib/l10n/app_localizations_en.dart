@@ -1109,6 +1109,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuWordWrap => 'Word Wrap';
 
   @override
+  String get codeWrap => 'Wrap';
+
+  @override
   String get cmdToggleMinimap => 'Toggle Minimap';
 
   @override
@@ -6401,6 +6404,27 @@ class AppLocalizationsEn extends AppLocalizations {
       'e.g. .git, node_modules, *.log';
 
   @override
+  String get explorerLineCountSetting => 'Explorer line count';
+
+  @override
+  String get explorerLineCountSettingDescription =>
+      'Display compact line counts on files in the Explorer tree.';
+
+  @override
+  String get explorerLineCountMinLinesSetting => 'Minimum lines to display';
+
+  @override
+  String get explorerLineCountMinLinesSettingDescription =>
+      'Only show line count badges for files with at least this many lines (0 shows for all).';
+
+  @override
+  String get explorerLineCountMaxFileSizeSetting => 'Maximum file size (MB)';
+
+  @override
+  String get explorerLineCountMaxFileSizeSettingDescription =>
+      'Skip line counting for files larger than this to preserve performance.';
+
+  @override
   String get explorerCompactFoldersSetting => 'Compact folders';
 
   @override
@@ -8621,6 +8645,54 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get appearanceSettingsUiFont => 'Interface Font';
+
+  @override
+  String get appearanceSettingsUiFontDescription =>
+      'The font the interface and chat text are drawn in. Default uses the system font, or pick a preset installed on this machine.';
+
+  @override
+  String get appearanceSettingsUiFontDefault => 'Default';
+
+  @override
+  String appearanceSettingsUiFontLabel(String font) {
+    return 'Interface font: $font';
+  }
+
+  @override
+  String get appearanceSettingsChatFontSize => 'Chat Font Size';
+
+  @override
+  String get appearanceSettingsChatFontSizeDescription =>
+      'The font size of messages and replies in the conversation, scaled with the interface size.';
+
+  @override
+  String appearanceSettingsChatFontSizeLabel(String size) {
+    return 'Chat font size: $size';
+  }
+
+  @override
+  String get appearanceSettingsExplorerSize => 'Explorer Font Size';
+
+  @override
+  String get appearanceSettingsExplorerSizeDescription =>
+      'The font size of file and folder names in the explorer. By default it follows the chat font size; it can be set on its own.';
+
+  @override
+  String get appearanceSettingsExplorerSizeFollow => 'Follow Chat Font Size';
+
+  @override
+  String get appearanceSettingsExplorerSizeCustom => 'Custom';
+
+  @override
+  String get appearanceSettingsExplorerSizeValue => 'Custom Size';
+
+  @override
+  String appearanceSettingsExplorerSizeLabel(String size) {
+    return 'Explorer font size: $size';
+  }
+
+  @override
   String get appearanceSettingsTerminalSize => 'Terminal Font Size';
 
   @override
@@ -9310,14 +9382,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get extsCapabilityFullDetail =>
-      'Its color or file icon themes all apply.';
+      'Its themes, language grammars and file associations all apply.';
 
   @override
   String get extsCapabilityPartial => 'Partly supported';
 
   @override
   String get extsCapabilityPartialDetail =>
-      'Its themes apply; the rest of it does nothing in BaoCode.';
+      'Its themes, grammars and languages apply; the rest of it does nothing in BaoCode.';
 
   @override
   String extsEngineIncompatible(String current, String requested) {
@@ -9528,7 +9600,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get extsCapabilityUnsupportedDetail =>
-      'It has no color or file icon theme: BaoCode only uses themes from extensions.';
+      'It has no color theme, file icon theme or language grammar: BaoCode only uses those from extensions.';
 
   @override
   String get extsFindingCode => 'Its code does not run.';
@@ -9546,6 +9618,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get extsTabLanguageServers => 'Language Servers';
+
+  @override
+  String get extsNoLanguageServer =>
+      'No language server in BaoCode\'s catalog serves these languages yet: the extension\'s highlighting applies, its code does not run.';
 
   @override
   String get sidebarAllHosts => 'All';
@@ -10219,6 +10295,27 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get generalSettingsComposerSendCmdEnter => '⌘Enter';
+
+  @override
+  String get generalSettingsScmViewStyle => 'Source Control view';
+
+  @override
+  String get generalSettingsScmViewStyleDescription =>
+      'Choose the layout the Source Control view opens with: the Git log (JetBrains) or the Changes and Graph panes (VS Code).';
+
+  @override
+  String get generalSettingsReviewAutoAdvance =>
+      'Move to the next file after Keep or Undo';
+
+  @override
+  String get generalSettingsReviewAutoAdvanceDescription =>
+      'When you keep or undo a file\'s agent changes, open the next file that still has changes pending. Turn it off to stay on the file you just handled instead of jumping ahead.';
+
+  @override
+  String get generalSettingsScmViewJetbrains => 'JetBrains';
+
+  @override
+  String get generalSettingsScmViewVscode => 'VS Code';
 
   @override
   String get generalSettingsComposerPolish => 'Enhance Prompt button';

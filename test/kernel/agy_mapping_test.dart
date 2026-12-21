@@ -55,6 +55,38 @@ void main() {
       expect(result.structured!['originalFile'], 'a\nb');
     });
 
+    test('a whole file with scattered changes: per-region tally, not one span', () {
+      final before = List.generate(200, (int i) => 'line $i').join('\n');
+      final changed = before.split('\n');
+      changed[10] = 'line 10 EDITED';
+      changed[190] = 'line 190 EDITED';
+      final after = changed.join('\n');
+      final edit = call({
+        'kind': 'edit',
+        'status': 'completed',
+        'content': [
+          {'type': 'diff', 'path': '/p/big.txt', 'oldText': before, 'newText': after},
+        ],
+      });
+      final result = claudeToolResult(edit, 'Edit', fileText: after);
+      var added = 0;
+      var removed = 0;
+      for (final raw in result.structured!['structuredPatch'] as List) {
+        for (final line in (raw as Map)['lines'] as List) {
+          final s = line as String;
+          if (s.startsWith('+')) {
+            added++;
+          } else if (s.startsWith('-')) {
+            removed++;
+          }
+        }
+      }
+      // Two far-apart one-line edits: +2 -2, not the ~180-line span a single
+      // contiguous hunk would count.
+      expect(added, 2);
+      expect(removed, 2);
+    });
+
     test('a new file: Write, created', () {
       final write = call({
         'kind': 'edit',
@@ -851,6 +883,19 @@ Note: Source URLs are HTTP redirects; check where they resolve if you need the d
         'rawInput': {'Path': slashed},
       });
       expect(claudeToolUse(readCall).input['file_path'], cleaned);
+      expect(claudeToolUse(readCall).input.containsKey('offset'), isFalse);
+
+      // A slice read as agy reports it: from `StartLine`, `EndLine` of it,
+      // as Claude Code's offset and limit.
+      final slicedRead = call({
+        'kind': 'read',
+        'rawInput': {'Path': slashed, 'StartLine': '301', 'EndLine': '379'},
+      });
+      expect(claudeToolUse(slicedRead).input, {
+        'file_path': cleaned,
+        'offset': 301,
+        'limit': 79,
+      });
 
       final grepCall = call({
         'kind': 'search',

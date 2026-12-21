@@ -125,6 +125,7 @@ class IdeEditor extends StatefulWidget {
     this.onPaste,
     this.debug,
     this.agentEdits,
+    this.onAsk,
   });
 
   final IdeWorkspace workspace;
@@ -196,6 +197,9 @@ class IdeEditor extends StatefulWidget {
   /// The agents' changes pending in the files: shown in each file, the
   /// deleted lines above the added, with Undo and Keep by each change.
   final IdeAgentEdits? agentEdits;
+
+  /// Sends text to chat input.
+  final ValueChanged<String>? onAsk;
 
   @override
   State<IdeEditor> createState() => IdeEditorState();
@@ -3289,12 +3293,14 @@ class IdeEditorState extends State<IdeEditor> {
                           ? const SizedBox.expand()
                           : _diffOf(widget.active) == null
                           ? Builder(
-                              builder: (context) => _surface(
-                                colors,
-                                agent: agent?.parts(
-                                  colors: DiffEditorColors.from(colors.get),
-                                  style: _editorStyle(colors),
-                                  textScaler: MediaQuery.textScalerOf(context),
+                              builder: (context) => RepaintBoundary(
+                                child: _surface(
+                                  colors,
+                                  agent: agent?.parts(
+                                    colors: DiffEditorColors.from(colors.get),
+                                    style: _editorStyle(colors),
+                                    textScaler: MediaQuery.textScalerOf(context),
+                                  ),
                                 ),
                               ),
                             )
@@ -3354,6 +3360,8 @@ class IdeEditorState extends State<IdeEditor> {
                       final EditorSurfaceView view => view,
                       _ => null,
                     },
+                    onAsk: widget.onAsk,
+                    workspaceRoot: widget.workspace.root,
                   ),
                 ),
               if (widget.active.tailing &&

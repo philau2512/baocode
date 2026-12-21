@@ -23,6 +23,7 @@ import 'open_editor.dart';
 import 'reply_suggestions.dart';
 import 'review/change_review.dart';
 import 'review/review_store.dart';
+import 'side_panel/file_link.dart';
 
 /// Opens the review of a project's changes (see [ChangeReview.open]).
 typedef ChangeReviewOpener = Future<ChangeReview?> Function(
@@ -242,6 +243,12 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
   Future<ChangeReview?>? _reviewOpening;
   ChangeReview? _review;
 
+  /// Edits reported while the asynchronous review store is opening. Their
+  /// originals are required to create an inline Keep/Undo review, so they
+  /// must not be dropped before [_review] becomes available.
+  final List<({FileChange change, FileOriginal? original})>
+  _pendingReviewEdits = [];
+
   /// The review, while it holds: null before it opened, or once it failed
   /// (the changes are then those the kernel reported).
   ChangeReview? get _activeReview => switch (_review) {
@@ -266,6 +273,10 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
       _review = review
         ..session = sessionId
         ..addListener(_reviewChanged);
+      for (final edit in _pendingReviewEdits) {
+        review.report(edit.change, original: edit.original);
+      }
+      _pendingReviewEdits.clear();
       if (AutoKeepChangesSetting.current() && review.changes.isNotEmpty) {
         unawaited(review.keepAll());
       }
@@ -280,13 +291,17 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
 
   void _reviewEvent(KernelEvent event) {
     final review = _review;
-    if (review == null) return;
-    review.session = sessionId;
     switch (event) {
-      case TurnEnded():
-        unawaited(review.look());
       case FileEdited(:final change, :final original):
+        if (review == null) {
+          _pendingReviewEdits.add((change: change, original: original));
+          return;
+        }
+        review.session = sessionId;
         review.report(change, original: original);
+      case TurnEnded() when review != null:
+        review.session = sessionId;
+        unawaited(review.look());
       default:
     }
   }
@@ -822,13 +837,15 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
     return switch (_transcript.activity?.kind) {
       KernelActivityKind.compacting => LiveStatusItem(
         'Compacting conversation',
+        brand: _activityBrand,
         visible: _statusVisible,
         output: output,
         startedAt: _transcript.turnStartedAt,
       ),
       _ => LiveStatusItem(
         'Planning next move',
-        whimsical: true,
+        brand: _activityBrand,
+        whimsical: false,
         visible: _statusVisible,
         output: output,
         startedAt: _transcript.turnStartedAt,
@@ -836,6 +853,8 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
       ),
     };
   }
+
+  String? get _activityBrand => kernel.id == 'antigravity' ? 'gemini' : null;
 
   /// Not while the agent waits on the user; nor after a thought under way,
   /// which says so itself; nor after its text, unless all has been quiet
@@ -1074,10 +1093,14 @@ class ChatSession extends ChangeNotifier implements ChatFeed {
         if (_transcript.itemAt(i) case ToolCallItem(
           :final path,
           :final imageFiles,
+          :final results,
         )) ...[
           if (path != null && path.isNotEmpty) _absolute(path),
           // The pictures the CLI saved for it: the agent may link them.
           for (final file in imageFiles) _absolute(file),
+          for (final res in results)
+            if (FileLink.parseText(res, blanks: true) case final link?)
+              _absolute(link.path),
         ],
       for (final edit in _transcript.edits) _absolute(edit.change.path),
     }.toList();

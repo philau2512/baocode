@@ -165,13 +165,36 @@ void main() {
     values[CodeFont.sizeSettingKey] = 18;
     values[CodeFont.ligaturesSettingKey] = false;
     values[CodeFont.uiScaleSettingKey] = 150;
+    values[CodeFont.uiFontSettingKey] = 'Inter';
+    values[CodeFont.chatFontSizeSettingKey] = 15;
     values[CodeFont.terminalSizeSettingKey] = 15;
     settings.value++;
     expect(CodeFont.families.value, ['Iosevka']);
     expect(CodeFont.size.value, 18);
     expect(CodeFont.ligatures.value, isFalse);
     expect(CodeFont.uiScale.value, 150);
+    expect(CodeFont.uiFontFamily.value, 'Inter');
+    expect(CodeFont.chatFontSize.value, 15);
     expect(CodeFont.terminalSize.value, 15);
     settings.dispose();
+  });
+
+  test('parseChatFontSize and chatFontSizeSetting clamp and omit default', () {
+    expect(CodeFont.parseChatFontSize(null), CodeFont.defaultChatFontSize);
+    expect(CodeFont.parseChatFontSize(6), CodeFont.chatFontSizeSteps.first);
+    expect(CodeFont.parseChatFontSize(30), CodeFont.chatFontSizeSteps.last);
+    expect(CodeFont.parseChatFontSize(15), 15);
+    expect(CodeFont.chatFontSizeSetting(CodeFont.defaultChatFontSize), isNull);
+    expect(CodeFont.chatFontSizeSetting(15), 15);
+  });
+
+  test('parseUiFontFamily and uiFontFamilySetting handle defaults and quotes', () {
+    expect(CodeFont.parseUiFontFamily(null), isNull);
+    expect(CodeFont.parseUiFontFamily('   '), isNull);
+    expect(CodeFont.parseUiFontFamily('"Inter"'), 'Inter');
+    expect(CodeFont.parseUiFontFamily("'Segoe UI Variable'"), 'Segoe UI Variable');
+    expect(CodeFont.uiFontFamilySetting(null), isNull);
+    expect(CodeFont.uiFontFamilySetting(''), isNull);
+    expect(CodeFont.uiFontFamilySetting('Inter'), 'Inter');
   });
 }

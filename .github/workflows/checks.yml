@@ -2,13 +2,13 @@
 #
 #   A pull request, a push to main   flutter analyze (infos too), and the
 #                                    Dart files changed formatted
-#   Each night, Actions → Checks →   the tests: the app's in shards, each
+#   By hand, Actions → Checks →      the tests: the app's in shards, each
 #   Run workflow                     package's on its own
 #
 # On Linux, the cheapest runner and the one least queued: the tests whose
 # platform matters run under TargetPlatformVariant anyway. The whole suite
-# is too slow for every pull request; a night's failure mails whoever last
-# changed the schedule.
+# is too slow for every pull request; run it by hand (Actions → Checks → Run
+# workflow) when you want it. The nightly schedule is off on this fork.
 name: Checks
 
 on:
@@ -22,8 +22,6 @@ on:
   push:
     branches: [main]
     paths-ignore: *docs
-  schedule:
-    - cron: '47 18 * * *'
   workflow_dispatch:
 
 permissions:

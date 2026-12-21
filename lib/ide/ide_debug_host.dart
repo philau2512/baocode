@@ -14,6 +14,7 @@ import '../debug/common/debug_model.dart';
 import '../debug/common/debug_storage.dart';
 import '../debug/common/debug_types.dart';
 import '../debug/common/debug_utils.dart';
+import '../debug/native/native_debug_adapters.dart';
 import '../debug/service/debug_configuration_manager.dart';
 import '../debug/service/debug_host.dart';
 import '../debug/service/debug_service.dart';
@@ -466,6 +467,14 @@ final class IdeDebug {
           : IdeDebugStorage(state),
       fileStore: IdeLaunchFiles(workspace.files, windows: host.isWindows),
     );
+    // BaoCode's own debuggers: adapters that speak DAP on their stdio
+    // (debugpy, lldb-dap), no extension host involved.
+    service.registry
+      ..setExtensions(const [nativeDebuggers])
+      ..registerDebugAdapterFactory(
+        nativeDebugTypes,
+        const NativeDebugAdapterFactory(),
+      );
     final debug = IdeDebug._(host, service, state);
     unawaited(debug._initialize());
     return debug;

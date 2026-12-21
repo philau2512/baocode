@@ -432,4 +432,30 @@ void main() {
       expect(refreshed.tokens, 1960);
     });
   });
+
+  group('Read', () {
+    test('says the lines it showed: what it asked for, then what agy said', () {
+      translator.translate(
+        _toolUse('rd-1', 'Read', {
+          'file_path': '/p/a.dart',
+          'offset': 301,
+          'limit': 79,
+        }),
+      );
+      translator.translate(_toolResult('rd-1', '301: final a = 1;'));
+      var item = items().single as ToolCallItem;
+      expect(item.detail, 'L301-379');
+
+      // A read whose input kept no lines: agy's result says them (as an ACP
+      // read is kept, see claudeToolUse).
+      translator.translate(
+        _toolUse('rd-2', 'Read', {'file_path': '/p/b.dart'}),
+      );
+      translator.translate(
+        _toolResult('rd-2', 'Showing lines 301-379 of 379\n301: final b = 2;'),
+      );
+      final reads = items().whereType<ToolCallItem>().toList();
+      expect(reads.last.detail, 'L301-379');
+    });
+  });
 }

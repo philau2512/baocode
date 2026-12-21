@@ -15,9 +15,10 @@
 // media/extensionsViewlet.css, extension.css and extensionActions.css.
 //
 // Deviations: the gallery is Open VSX, searched for themes (BaoCode runs no
-// extension code: only their color and file icon themes apply); a row shows
-// the capability badge; a click opens the extension's page through
-// [ExtensionsView.onOpen], which the workbench shows as an editor.
+// extension code: their color and file icon themes, languages and grammars
+// apply); a row shows the capability badge; a click opens the extension's
+// page through [ExtensionsView.onOpen], which the workbench shows as an
+// editor.
 
 import 'dart:async';
 

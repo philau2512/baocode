@@ -1,12 +1,15 @@
 // What of an extension BaoCode uses: its color themes and file icon themes
-// (and the colors and icons they refer to). No extension code runs, so the
-// rest of it does nothing here. Told from its manifest alone, before it is
-// installed (a .vsix, a folder, a gallery entry) or after.
+// (and the colors and icons they refer to), and its declared languages (file
+// associations) and TextMate grammars, which the editor highlights with. No
+// extension code runs, so the rest of it does nothing here. Told from its
+// manifest alone, before it is installed (a .vsix, a folder, a gallery entry)
+// or after.
 //
-// - Supported: themes and nothing else of note.
-// - Partly supported: themes, and code or contributions that will not run
-//   (settings or commands of an icon theme that generates its own).
-// - Not supported: no theme: it cannot be installed.
+// - Supported: themes, languages and grammars, nothing else of note.
+// - Partly supported: those, and code or contributions that will not run
+//   (commands, settings of an icon theme that generates its own).
+// - Not supported: no theme, no language and no grammar: it cannot be
+//   installed.
 
 import '../adapters/theme_extension_adapter.dart';
 import '../vsix/extension_manifest.dart';
@@ -57,7 +60,8 @@ class CapabilityReport {
   final ExtensionCapabilityLevel level;
   final List<CapabilityFinding> findings;
 
-  /// Whether it may be installed: it has a theme.
+  /// Whether it may be installed: it declares a theme, a language or a
+  /// grammar.
   bool get installable => level != ExtensionCapabilityLevel.unsupported;
 
   @override
@@ -67,14 +71,37 @@ class CapabilityReport {
 /// The contributions BaoCode applies.
 const themeContributions = {'themes', 'iconThemes'};
 
+/// The language contributions BaoCode applies without running code:
+/// `contributes.languages` (file associations, aliases) and
+/// `contributes.grammars` (TextMate highlighting).
+const languageContributions = {'languages', 'grammars'};
+
 /// What goes with them: the colors and icons themes refer to, and what
 /// only describes the extension.
-const _usedContributions = {...themeContributions, 'colors', 'icons'};
+const _usedContributions = {
+  ...themeContributions,
+  ...languageContributions,
+  'colors',
+  'icons',
+};
 
 /// Whether [manifest] contributes a color or file icon theme.
 bool hasThemes(ExtensionManifestInfo manifest) =>
+    _contributesAny(manifest, themeContributions);
+
+/// Whether [manifest] contributes a language or a grammar: file associations
+/// or TextMate highlighting, which need no extension code.
+bool hasLanguageContributions(ExtensionManifestInfo manifest) =>
+    _contributesAny(manifest, languageContributions);
+
+/// Whether [manifest] declares anything BaoCode applies (a theme, a language
+/// or a grammar): whether it is installable.
+bool hasUsableContributions(ExtensionManifestInfo manifest) =>
+    hasThemes(manifest) || hasLanguageContributions(manifest);
+
+bool _contributesAny(ExtensionManifestInfo manifest, Set<String> keys) =>
     switch (manifest.manifest['contributes']) {
-      final Map<Object?, Object?> contributes => themeContributions.any(
+      final Map<Object?, Object?> contributes => keys.any(
         (key) => _present(contributes[key]),
       ),
       _ => false,
@@ -101,7 +128,7 @@ CapabilityReport analyzeExtensionCapabilities(
           CapabilityFinding(CapabilityFindingKind.contribution, key),
   ];
   return CapabilityReport(
-    level: !hasThemes(manifest)
+    level: !hasUsableContributions(manifest)
         ? ExtensionCapabilityLevel.unsupported
         : findings.isEmpty
         ? ExtensionCapabilityLevel.full
