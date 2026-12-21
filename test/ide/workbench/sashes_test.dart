@@ -241,7 +241,7 @@ void main() {
       tester,
       {'a.txt': 'a'},
       open: ['a.txt'],
-      size: const Size(740, 800),
+      size: const Size(698, 800),
     );
     final editor = tester.getRect(_part('ide-editor'));
     final chat = tester.getRect(_part('ide-chat'));

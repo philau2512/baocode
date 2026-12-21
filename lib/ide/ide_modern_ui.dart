@@ -45,21 +45,25 @@ abstract final class IdeModernUI {
   static Color get activityBarBackground => _colors['activityBar.background'];
 
   /// `FLOATING_ACTIVITYBAR_WIDTH` and `FLOATING_ACTION_HEIGHT`.
-  static const activityItemSize = 36.0;
+  static const activityItemSize = 30.0;
 
   /// `FLOATING_ACTION_GAP`.
-  static const activityItemGap = 8.0;
+  static const activityItemGap = 6.0;
 
   /// `FLOATING_LANE`: room inside the card beside the items, both sides.
-  static const activityLane = 8.0;
+  static const activityLane = 4.0;
 
   /// The activity bar's width.
   static const activityBarWidth = activityItemSize + activityLane;
 
+  /// The activity bar's height when it lies at the top of the side bar,
+  /// aligned with `IdeTabStrip.height` (34px).
+  static const activityBarHeight = activityItemSize + activityLane;
+
   /// Smaller than `ActivitybarPart.ICON_SIZE` (24), as the cards' own;
   /// that where the parts are not islands ([flatActivityIconSize]).
-  static const activityIconSize = 20.0;
-  static const flatActivityIconSize = 24.0;
+  static const activityIconSize = 18.0;
+  static const flatActivityIconSize = 20.0;
 
   /// A step under the status bar's and the titles' (see
   /// [AppColors.textFaint]): the bar is on the window's color, its icons

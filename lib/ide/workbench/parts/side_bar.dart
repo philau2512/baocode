@@ -32,6 +32,7 @@ import '../options.dart';
 import '../services.dart';
 import '../style.dart';
 import '../views.dart';
+import 'activity_bar.dart';
 import 'explorer_view.dart';
 import 'extensions.dart';
 
@@ -75,18 +76,28 @@ class SideBarPart extends StatelessWidget {
       focusNode: layout.sidebarFocus,
       child: _view(context, services, layout),
     );
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const KeyedSubtree(
+          key: ValueKey('ide-activity-bar'),
+          child: ActivityBarPart(sidebarShowing: true),
+        ),
+        Expanded(child: view),
+      ],
+    );
     if (!WorkbenchStyle.islands) {
       return IdePart(
         color: themeColors['sideBar.background'],
         border: border ? Border(right: line) : null,
-        child: view,
+        child: content,
       );
     }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Islands.gap / 2),
       child: layout.view == IdeSideView.sourceControl
-          ? view
-          : HeadedIsland(header: 0, color: AppColors.code, child: view),
+          ? content
+          : HeadedIsland(header: 0, color: AppColors.code, child: content),
     );
   }
 

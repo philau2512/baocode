@@ -14,7 +14,6 @@ import '../../../theme/workbench_theme.dart';
 import '../../../workspace/islands.dart';
 import '../../ide_columns.dart';
 import '../../ide_layout.dart';
-import '../../ide_modern_ui.dart';
 import '../../ide_rows.dart';
 import '../../ide_status_bar.dart';
 import '../../ide_tab_bar.dart';
@@ -26,7 +25,6 @@ import '../options.dart';
 import '../services.dart';
 import '../style.dart';
 import '../views.dart';
-import 'activity_bar.dart';
 import 'editor.dart';
 import 'panel.dart';
 import 'sash.dart';
@@ -226,13 +224,9 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
   /// place, beside the side bar if that shows, the panel below the two.
   /// [statusChanges]: what changes the status bar.
   Widget _split(BuildContext context, WorkbenchServices services, Size size) {
-    // The activity bar's room: its lane at the right the half gap the card
-    // after it keeps, so the card is against it, its items as far from
-    // either side.
-    final bar = IdeModernUI.activityBarWidth - WorkbenchStyle.gap / 2;
     // The editor hidden, the chat is sized as though it were there: dragged
     // back, the editor comes out where the pointer is.
-    final room = size.width - bar;
+    final room = size.width;
     _noteRoom((
       both: IdeColumns.roomForBoth(room),
       sides: IdeColumns.roomForSides(room),
@@ -361,8 +355,8 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // The status bar under all but the chat, which has its own
-              // row there (its branch, then the bar's right items), as in
-              // the agents' window.
+              // row there (its branch, then the bar's right items), as
+              // in the agents' window.
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -371,20 +365,6 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SizedBox(
-                            width: bar,
-                            child: OverflowBox(
-                              alignment: Alignment.centerLeft,
-                              minWidth: IdeModernUI.activityBarWidth,
-                              maxWidth: IdeModernUI.activityBarWidth,
-                              child: KeyedSubtree(
-                                key: const ValueKey('ide-activity-bar'),
-                                child: ActivityBarPart(
-                                  sidebarShowing: sidebarVisible,
-                                ),
-                              ),
-                            ),
-                          ),
                           if (!editorHidden && sidebarVisible && !gitLog)
                             sidebar,
                           Expanded(
@@ -437,13 +417,13 @@ class _WorkbenchGridState extends State<WorkbenchGrid> {
           ),
         ),
         if (!editorHidden && !gitLog)
-          positionedSash(bar + columns.sidebar, size.width, sidebarSash),
+          positionedSash(columns.sidebar, size.width, sidebarSash),
         if (!editorHidden && (chatVisible || _chatSashDragging))
           positionedSash(size.width - columns.chat, size.width, chatSash)
         else if (editorHidden && !sidebarVisible)
-          // The chat maximized: its sash is by the activity bar, and
+          // The chat maximized: its sash is at the window's left edge, and
           // dragged back, the editor comes out.
-          positionedSash(bar, size.width, chatSash),
+          positionedSash(0, size.width, chatSash),
       ],
     );
   }

@@ -7,6 +7,7 @@ import '../ide/ide_chat_title.dart' show IdeThreadIcon;
 import '../ide/ide_hover.dart';
 import '../l10n/l10n.dart';
 import '../theme/app_theme.dart';
+import '../theme/code_font.dart';
 import '../theme/codicons.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import 'thread_status_mark.dart';
@@ -120,12 +121,18 @@ class _PaneTab extends StatelessWidget {
                     Flexible(
                       // Too long for the tab: scrolled to the rest while
                       // hovered, back to its start once left.
-                      child: HoverScrollText(
-                        tab.localizedTitle(l10n),
-                        style: TextStyle(
-                          color: foreground,
-                          fontSize: 12,
-                          fontWeight: active ? FontWeight.w500 : null,
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([
+                          CodeFont.explorerSize,
+                          CodeFont.chatFontSize,
+                        ]),
+                        builder: (context, _) => HoverScrollText(
+                          tab.localizedTitle(l10n),
+                          style: TextStyle(
+                            color: foreground,
+                            fontSize: CodeFont.explorerFontSize,
+                            fontWeight: active ? FontWeight.w500 : null,
+                          ),
                         ),
                       ),
                     ),
