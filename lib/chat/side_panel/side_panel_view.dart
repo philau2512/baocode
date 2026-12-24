@@ -15,8 +15,10 @@ import '../../ide/git/git_repository.dart';
 import '../../ide/git/ide_git_log_view.dart'
     show IdeGitLogView, IdeGitWorktreeChoice;
 import '../../ide/git/ide_git_commit_panel.dart';
+import '../../ide/git/ide_scm_view.dart' show IdeScmView;
 import '../../ide/git/repository_scan.dart' show ideActiveRepositories;
 import '../../ide/git/scm_host.dart';
+import '../../ide/git/scm_view_style.dart' show IdeScmViewStyle;
 import '../../ide/ide_button.dart';
 import '../../ide/ide_dialog.dart';
 import '../../ide/ide_explorer.dart';
@@ -549,10 +551,12 @@ class AgentSidePanelView extends StatelessWidget {
     this.titleBarInset = 0,
     this.leading,
     this.windowTitleBar = true,
+    this.previewTerminal,
   });
 
   final AgentSidePanel panel;
   final ChatSession session;
+  final Widget Function(Widget child)? previewTerminal;
 
   /// Room kept at the left of its tabs: for the traffic lights, where it
   /// is at the window's top left.
@@ -685,16 +689,25 @@ class AgentSidePanelView extends StatelessWidget {
       BrowserBridge.instance,
       // Its first call kept: its usage page offered.
       UsageLedger.current,
+      ?panel.settings,
     ]),
     builder: (context, _) {
       final tabs = panel.tabsOf(session);
+      final usesVscodeStyle =
+          IdeScmViewStyle.fromSetting(
+            panel.settings?[IdeScmViewStyle.settingKey],
+          ) ==
+          IdeScmViewStyle.vscode;
       // Its pages' tabs on the window's color, along its top as the
       // conversation's title bar is; the page on a card under them.
       return IslandTabbedCard(
         tabsHeight: AppMetrics.titleBarHeight,
         color: AppColors.code,
         // The Git log its own cards.
-        card: tabs.shown != SidePanelSection.changes || _git == null,
+        card:
+            tabs.shown != SidePanelSection.changes ||
+            _git == null ||
+            usesVscodeStyle,
         tabs: _SectionBar(
           panel: panel,
           session: session,
@@ -749,6 +762,7 @@ class AgentSidePanelView extends StatelessWidget {
     return _Page(
       key: const ValueKey(('page', SidePanelSection.files)),
       panel: panel,
+      previewTerminal: previewTerminal,
       list: explorer == null
           ? _EmptySection(l10n.sidePanelNoFolder)
           : searching
@@ -907,6 +921,72 @@ class AgentSidePanelView extends StatelessWidget {
       );
     }
     final host = _SidePanelScmHost(this);
+    final usesVscodeStyle =
+        IdeScmViewStyle.fromSetting(
+          panel.settings?[IdeScmViewStyle.settingKey],
+        ) ==
+        IdeScmViewStyle.vscode;
+    if (usesVscodeStyle) {
+      final l10n = context.l10n;
+      return _Page(
+        key: const ValueKey(('page', SidePanelSection.changes)),
+        panel: panel,
+        previewTerminal: previewTerminal,
+        list: IdeScmView(
+          key: ValueKey(('scm-vscode', session.root, session)),
+          host: host,
+          session: panel.scmOf(session, git),
+          sessionOf: (git) => panel.scmOf(session, git),
+          notifications: notifications,
+          showTitle: false,
+          background: ThemeSurfaceStyle.current != null
+              ? Colors.transparent
+              : AppColors.code,
+          onOpen: (path, {focusEditor = false}) async =>
+              panel.open(session, FileOpenRequest(path)),
+          onOpenChange:
+              (resource, {head = false, focusEditor = false}) async {
+                final of = _gitOf(resource.path);
+                final state = of?.state;
+                if (of == null || state == null) return;
+                if (focusEditor) {
+                  return panel.open(session, FileOpenRequest(resource.path));
+                }
+                return panel.open(
+                  session,
+                  gitChangeRequest(of, state, resource),
+                );
+              },
+          onRevealInExplorer: _revealInFiles,
+          revealInExplorerLabel: l10n.sidePanelRevealInFiles,
+          onAddToChat: session.draft.insertFiles,
+          trash: local && WindowControls.canMoveToTrash
+              ? WindowControls.moveToTrash
+              : null,
+          commitMessage: commitMessage,
+          onTreeViewChanged: (tree) => panel.changesAsTree = tree,
+        ),
+        tabs: _fileTabs(
+          context,
+          tabs,
+          tabs.diffs,
+          active,
+          leading: IdeActionButton(
+            key: const ValueKey('side-panel-list-toggle'),
+            icon: panel.listShown
+                ? Codicons.layoutSidebarLeft
+                : Codicons.layoutSidebarLeftOff,
+            tooltip: panel.listShown
+                ? l10n.sidePanelHideList
+                : l10n.sidePanelShowList,
+            onPressed: panel.toggleList,
+          ),
+        ),
+        body: active == null
+            ? _EmptySection(l10n.sidePanelSelectFile)
+            : ShownWhenReady(child: _preview(context, active)),
+      );
+    }
     return KeyedSubtree(
       key: const ValueKey(('page', SidePanelSection.changes)),
       child: IdeGitLogView(
@@ -1915,12 +1995,14 @@ class _Page extends StatefulWidget {
     required this.list,
     required this.tabs,
     required this.body,
+    this.previewTerminal,
   });
 
   final AgentSidePanel panel;
   final Widget list;
   final Widget? tabs;
   final Widget body;
+  final Widget Function(Widget child)? previewTerminal;
 
   /// The strip over the list's right edge, half on either side, that takes
   /// the drag.
@@ -1981,7 +2063,11 @@ class _PageState extends State<_Page> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       ?widget.tabs,
-                      Expanded(child: widget.body),
+                      Expanded(
+                        child:
+                            widget.previewTerminal?.call(widget.body) ??
+                            widget.body,
+                      ),
                     ],
                   ),
                 ),

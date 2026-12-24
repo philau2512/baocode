@@ -3332,27 +3332,28 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
       // conversation while narrow, beside it once wide. Its toggle is the
       // header's on Windows, else by the traffic lights while it is hidden.
       final showToggle = narrow || !_sidebarDocked;
+      final chatPane = _buildChat(
+        showToggle: showToggle,
+        pane: thread,
+        showsTerminals: _terminals != null,
+      );
       final chat = _withSidePanel(
-        _withTerminal(
-          _buildChat(
-            showToggle: showToggle,
-            pane: thread,
-            showsTerminals: _terminals != null,
-          ),
-          thread,
-        ),
+        _terminalInSidePanel(thread)
+            ? chatPane
+            : _withTerminal(chatPane, thread),
         showToggle: showToggle,
       );
       // Its project's IDE, once opened here, kept built while the
       // conversation shows (as the main window keeps its own).
       final folder = _ideFolder;
       final ide = _agentInIde;
+      final body = _buildReplacingChat(showToggle: showToggle) ?? chat;
       return Stack(
         fit: StackFit.expand,
         children: [
           if (ide || _ideSpaces.containsKey(folder))
             _buildIde(folder, _ideSpace(folder), shown: ide),
-          if (!ide) narrow ? _buildNarrow(body: chat) : _buildWide(body: chat),
+          if (!ide) narrow ? _buildNarrow(body: body) : _buildWide(body: body),
         ],
       );
     }
@@ -4675,6 +4676,9 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
       panel: _sidePanel,
       session: thread.session,
       files: files,
+      previewTerminal: _terminalInSidePanel(thread)
+          ? (child) => _withTerminal(child, thread, foot: false)
+          : null,
       readBytes: files is IdeHostFiles ? files.readBytes : readFileBytes,
       paths: paths,
       colorize: _colorizeCode,
@@ -4975,11 +4979,9 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     return FileLinkTarget(
       open: embedded
           ? (request) => _openRequestInIde(thread, request)
-          // From the conversation: the file alone, its list out of the way.
           : (request) => _sidePanel.open(
               thread.session,
               _agentChangeIn(thread.session, request),
-              listAway: true,
             ),
       inPanel: !embedded,
       openInIde: embedded
@@ -5053,7 +5055,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     final thread = _agentThread ?? _workspace.current;
     if (_showsIde || thread == null) return false;
     _closeCustomize();
-    _sidePanel.open(thread.session, request, listAway: true);
+    _sidePanel.open(thread.session, request);
     return true;
   }
 
@@ -5182,6 +5184,13 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
             thread;
   }
 
+  bool _terminalInSidePanel(AgentThread thread) =>
+      _terminals != null &&
+      !_sidePanelHidden &&
+      !_replacingChat &&
+      (_agentThread != null || _workspace.grid.length <= 1) &&
+      _sidePanel.isShown;
+
   /// [child] with [root]'s terminal panel under it (see
   /// [ChatTerminalArea]): in a pane, its own project's, at its width.
   ///
@@ -5202,7 +5211,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
         null => child,
       };
 
-  Widget _buildGrid({required bool showToggle}) {
+  Widget? _buildReplacingChat({required bool showToggle}) {
     if (_pluginsOpen) {
       if (widget.customizations case final store?) {
         return _footless(_buildPlugins(store, showToggle: showToggle));
@@ -5217,6 +5226,13 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
       if (widget.customizations case final store?) {
         return _footless(_buildCustomize(store, showToggle: showToggle));
       }
+    }
+    return null;
+  }
+
+  Widget _buildGrid({required bool showToggle}) {
+    if (_buildReplacingChat(showToggle: showToggle) case final view?) {
+      return view;
     }
     final grid = _workspace.grid;
     if (grid.isEmpty) return _buildChat(showToggle: showToggle);
@@ -5236,7 +5252,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
           place: place,
           showsTerminals: showsTerminals,
         );
-        return showsTerminals
+        return showsTerminals && !_terminalInSidePanel(thread)
             ? _withTerminal(chat, thread, foot: place.alone)
             : chat;
       },

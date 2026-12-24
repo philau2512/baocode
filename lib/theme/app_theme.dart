@@ -166,7 +166,20 @@ final class _AppColorsCache {
     final background = chipTint.withValues(alpha: isLight ? 0.068 : 0.095);
     final border = chipTint.withValues(alpha: isLight ? 0.095 : 0.115);
     final surface = Color.alphaBlend(background, bg.withValues(alpha: 1));
-    final foreground = terminalContrast(blendedFg, surface, ratio: 4.5);
+    final isStockDark =
+        colors.dark &&
+        (colors['textPreformat.foreground'] == const Color(0xFFD0D0D0) ||
+            !colors.theme.defines('textPreformat.foreground'));
+    final Color foreground;
+    if (isStockDark) {
+      foreground = terminalContrast(
+        const Color(0xFFE5C07B),
+        surface,
+        ratio: 4.5,
+      );
+    } else {
+      foreground = terminalContrast(blendedFg, surface, ratio: 4.5);
+    }
     return (foreground: foreground, background: background, border: border);
   }
 
