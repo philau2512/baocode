@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:baocode/ide/git/repository_scan.dart';
 import 'package:baocode/ide/ide_status_bar.dart';
-import 'package:baocode/ide/ide_workbench.dart';
 import 'package:baocode/ide/ide_workspace.dart';
 
 import '../git/fake_git.dart';
@@ -126,8 +125,8 @@ void main() {
 
     await chord(tester, LogicalKeyboardKey.keyG, control: true, shift: true);
     await tester.pumpAndSettle();
-    // The folder's own alone, under its header (#1316): its branch after its
-    // name, and its changes; the one found in its subfolders not.
+    // The log shows the selected repository alone; other repositories are
+    // available in its dropdown, not simultaneously in the changes tree.
     expect(find.text('Repositories'), findsNothing);
     expect(
       find.descendant(
@@ -139,21 +138,26 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.byKey(ValueKey('r:${inRoot('app')}')), findsNothing);
     expect(find.text('README.md'), findsWidgets);
     expect(find.text('new.dart'), findsNothing);
-
-    // Picked in the log's repository menu: its changes alone, and the
-    // status bar's branch.
-    final workspace = tester
-        .state<IdeWorkbenchState>(find.byType(IdeWorkbench))
-        .widget
-        .workspace;
-    workspace.selectRepository(appGit);
+    expect(_statusBar('dev'), findsNothing);
+    await tester.tap(find.byTooltip('Repository'));
     await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey('r:${inRoot('app')}')), findsOneWidget);
-    expect(find.text('new.dart'), findsOneWidget);
+    await tester.tap(find.textContaining(RegExp(r'^app(\s+\(2\))?$')));
+    await tester.pumpAndSettle();
+    final appHeader = find.byKey(ValueKey('r:${inRoot('app')}')).first;
+    expect(
+      find.descendant(
+        of: appHeader,
+        matching: find.textContaining(
+          RegExp(r'^app\s+dev$'),
+          findRichText: true,
+        ),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('README.md'), findsNothing);
+    expect(find.text('new.dart'), findsOneWidget);
     expect(_statusBar('dev'), findsOneWidget);
   });
 }

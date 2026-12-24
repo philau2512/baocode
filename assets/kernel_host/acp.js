@@ -1,5 +1,6 @@
 // @bun
 // acp/src/client.ts
+import { resolveSpawnCommand } from "@baocode/kernel-sdk";
 var ACP_CLOSED_CODE = -32099;
 var ACP_TIMEOUT_CODE = -32098;
 var ACP_METHOD_NOT_FOUND = -32601;
@@ -35,6 +36,42 @@ function asRecord(value) {
   }
   return {};
 }
+async function readStreamLines(stream, onLine) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder("utf-8");
+  const parts = [];
+  const flush = (tail) => {
+    if (parts.length === 0)
+      return onLine(tail);
+    if (tail.length > 0)
+      parts.push(tail);
+    onLine(parts.splice(0).join(""));
+  };
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done)
+        break;
+      const text = decoder.decode(value, { stream: true });
+      let start = 0;
+      let idx = text.indexOf(`
+`);
+      while (idx !== -1) {
+        flush(text.slice(start, idx));
+        start = idx + 1;
+        idx = text.indexOf(`
+`, start);
+      }
+      if (start < text.length)
+        parts.push(text.slice(start));
+    }
+    const tail = decoder.decode();
+    if (parts.length > 0 || tail.length > 0)
+      flush(tail);
+  } catch {} finally {
+    reader.releaseLock();
+  }
+}
 
 class AcpClient {
   proc;
@@ -62,7 +99,10 @@ class AcpClient {
       this.rawNotificationListeners.add(options.onRawNotification);
     }
     this.onLog = options.onLog;
-    this.proc = Bun.spawn([options.command, ...options.args], {
+    const spawnSpec = resolveSpawnCommand(options.command, options.args, {
+      env: options.env
+    });
+    this.proc = Bun.spawn([spawnSpec.command, ...spawnSpec.args], {
       cwd: options.cwd,
       env: cleanEnv(options.env),
       stdin: "pipe",
@@ -217,56 +257,10 @@ class AcpClient {
     }
   }
   async readStderr(stream) {
-    const reader = stream.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let buffer = "";
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done)
-          break;
-        buffer += decoder.decode(value, { stream: true });
-        let idx = buffer.indexOf(`
-`);
-        while (idx !== -1) {
-          this.pushStderr(buffer.slice(0, idx));
-          buffer = buffer.slice(idx + 1);
-          idx = buffer.indexOf(`
-`);
-        }
-      }
-      buffer += decoder.decode();
-      if (buffer.length > 0)
-        this.pushStderr(buffer);
-    } catch {} finally {
-      reader.releaseLock();
-    }
+    await readStreamLines(stream, (line) => this.pushStderr(line));
   }
   async readStdout(stream) {
-    const reader = stream.getReader();
-    const decoder = new TextDecoder("utf-8");
-    let buffer = "";
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done)
-          break;
-        buffer += decoder.decode(value, { stream: true });
-        let idx = buffer.indexOf(`
-`);
-        while (idx !== -1) {
-          this.handleLine(buffer.slice(0, idx));
-          buffer = buffer.slice(idx + 1);
-          idx = buffer.indexOf(`
-`);
-        }
-      }
-      buffer += decoder.decode();
-      if (buffer.length > 0)
-        this.handleLine(buffer);
-    } catch {} finally {
-      reader.releaseLock();
-    }
+    await readStreamLines(stream, (line) => this.handleLine(line));
   }
   handleLine(rawLine) {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
@@ -410,11 +404,17 @@ import {
   parseCliArgs,
   parseUnifiedDiff,
   resolveSessionMcpServers,
+  resolveSpawnCommand as resolveSpawnCommand2,
   splitPath
 } from "@baocode/kernel-sdk";
 var DEFAULT_VERSION_TIMEOUT_MS = 3000;
 var DEFAULT_INIT_TIMEOUT_MS = 60000;
 var DEFAULT_TERMINAL_OUTPUT_LIMIT = 256 * 1024;
+var DEFAULT_STALL_AFTER_MS = 5 * 60000;
+var DEFAULT_TOOL_STALL_AFTER_MS = 12 * 60000;
+var DEFAULT_STALL_CHECK_EVERY_MS = 15000;
+var DEFAULT_SLEEP_TOLERANCE_MS = 1e4;
+var DEFAULT_CANCEL_GRACE_MS = 1e4;
 var MAX_LCS_CELLS = 250000;
 var MAX_SYMLINK_DEPTH = 40;
 var ACP_PATH_FORBIDDEN = -32001;
@@ -695,20 +695,20 @@ function computeLineDiff(oldText, newText) {
   const newLines = newText.length === 0 ? [] : newText.split(`
 `);
   if (oldLines.length === 0) {
-    const lines2 = newLines.map((text, idx) => ({
+    const lines = newLines.map((text, idx) => ({
       type: "added",
       lineNumber: idx + 1,
       text
     }));
-    return { lines: lines2, added: lines2.length, removed: 0 };
+    return { lines, added: lines.length, removed: 0 };
   }
   if (newLines.length === 0) {
-    const lines2 = oldLines.map((text, idx) => ({
+    const lines = oldLines.map((text, idx) => ({
       type: "removed",
       lineNumber: idx + 1,
       text
     }));
-    return { lines: lines2, added: 0, removed: lines2.length };
+    return { lines, added: 0, removed: lines.length };
   }
   let prefix = 0;
   while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) {
@@ -749,14 +749,14 @@ function computeLineDiff(oldText, newText) {
   } else {
     const dp = new Uint32Array((n + 1) * (m + 1));
     const width = m + 1;
-    for (let i2 = n - 1;i2 >= 0; i2--) {
-      for (let j2 = m - 1;j2 >= 0; j2--) {
-        if (oldMid[i2] === newMid[j2]) {
-          dp[i2 * width + j2] = dp[(i2 + 1) * width + (j2 + 1)] + 1;
+    for (let i = n - 1;i >= 0; i--) {
+      for (let j = m - 1;j >= 0; j--) {
+        if (oldMid[i] === newMid[j]) {
+          dp[i * width + j] = dp[(i + 1) * width + (j + 1)] + 1;
         } else {
-          const down = dp[(i2 + 1) * width + j2];
-          const right = dp[i2 * width + (j2 + 1)];
-          dp[i2 * width + j2] = down >= right ? down : right;
+          const down = dp[(i + 1) * width + j];
+          const right = dp[i * width + (j + 1)];
+          dp[i * width + j] = down >= right ? down : right;
         }
       }
     }
@@ -1059,7 +1059,8 @@ async function probeVersion(executable, versionArgs, env) {
       clean[k] = v;
   }
   try {
-    const proc = Bun.spawn([executable, ...versionArgs], {
+    const spawnSpec = resolveSpawnCommand2(executable, versionArgs, { env });
+    const proc = Bun.spawn([spawnSpec.command, ...spawnSpec.args], {
       stdout: "pipe",
       stderr: "pipe",
       stdin: "ignore",
@@ -1090,10 +1091,10 @@ ${stderr}`;
 function buildDiffFromBlock(block, fallbackPath) {
   const path = normalizeAcpPath(asString(block.path) ?? fallbackPath);
   if (typeof block.diff === "string") {
-    const parsed2 = parseUnifiedDiff(block.diff);
+    const parsed = parseUnifiedDiff(block.diff);
     return {
       path,
-      ...parsed2,
+      ...parsed,
       isNew: block.oldText === null,
       unifiedDiff: block.diff
     };
@@ -1513,7 +1514,41 @@ function createAcpKernel(opts) {
     let intentionalClose = false;
     let activeTurnId = null;
     let cancelled = false;
+    let stalled = false;
+    let lastActivityAt = 0;
+    let stallTimer = null;
+    let cancelGraceTimer = null;
     let loadingHistory = false;
+    const stallAfterMs = opts.stallAfterMs ?? DEFAULT_STALL_AFTER_MS;
+    const toolStallAfterMs = opts.toolStallAfterMs ?? (opts.stallAfterMs !== undefined ? Math.max(opts.stallAfterMs * 2, opts.stallAfterMs) : DEFAULT_TOOL_STALL_AFTER_MS);
+    const stallCheckEveryMs = opts.stallCheckEveryMs ?? (stallAfterMs > 0 ? Math.min(DEFAULT_STALL_CHECK_EVERY_MS, Math.max(10, Math.floor(stallAfterMs / 4))) : DEFAULT_STALL_CHECK_EVERY_MS);
+    const sleepToleranceMs = opts.sleepToleranceMs ?? DEFAULT_SLEEP_TOLERANCE_MS;
+    const cancelGraceMs = opts.cancelGraceMs ?? DEFAULT_CANCEL_GRACE_MS;
+    function touchActivity() {
+      lastActivityAt = Date.now();
+    }
+    function clearTurnTimers() {
+      if (stallTimer !== null) {
+        clearInterval(stallTimer);
+        stallTimer = null;
+      }
+      if (cancelGraceTimer !== null) {
+        clearTimeout(cancelGraceTimer);
+        cancelGraceTimer = null;
+      }
+    }
+    function hasActiveToolOrTerminal(turnStartedAt) {
+      for (const term of terminals.values()) {
+        if (term.exitStatus === null)
+          return true;
+      }
+      for (const call of toolCalls.values()) {
+        if (call.startedAt >= turnStartedAt && mapToolStatus(call.status) === "running") {
+          return true;
+        }
+      }
+      return false;
+    }
     let lastSessionCostUsd = null;
     let turnCostDeltaUsd = 0;
     let turnUpdateUsage = null;
@@ -1791,6 +1826,7 @@ function createAcpKernel(opts) {
       }
     }
     function handleNotification(method, params) {
+      touchActivity();
       if (method !== "session/update")
         return;
       const update = asRecord2(params.update ?? params);
@@ -1955,6 +1991,7 @@ function createAcpKernel(opts) {
       }
     }
     async function handleServerRequest(method, params) {
+      touchActivity();
       switch (method) {
         case "session/request_permission": {
           const rawOptions = Array.isArray(params.options) ? params.options : [];
@@ -2307,10 +2344,10 @@ function createAcpKernel(opts) {
               flushStreaming();
               acpSessionId = asString(loadRes.sessionId) ?? resumeId;
               briefInjectedSessions.add(acpSessionId);
-              const patch2 = parseSessionMetadata(loadRes, configOptionIds, opts.parseConfigOptions);
-              patch2.sessionId = acpSessionId;
-              patch2.loadingHistory = false;
-              applyStatePatch(patch2);
+              const patch = parseSessionMetadata(loadRes, configOptionIds, opts.parseConfigOptions);
+              patch.sessionId = acpSessionId;
+              patch.loadingHistory = false;
+              applyStatePatch(patch);
               return;
             } catch (err) {
               flushStreaming();
@@ -2401,6 +2438,7 @@ function createAcpKernel(opts) {
       return startPromise;
     }
     async function stopClient() {
+      clearTurnTimers();
       startGen++;
       intentionalClose = true;
       startPromise = null;
@@ -2438,9 +2476,11 @@ function createAcpKernel(opts) {
         seenTurns.add(turn.id);
         activeTurnId = turn.id;
         cancelled = false;
+        stalled = false;
         turnCostDeltaUsd = 0;
         turnUpdateUsage = null;
         const startedAt = Date.now();
+        lastActivityAt = startedAt;
         emit.turnStarted(turn.id);
         emit.userMessage(turn.id, turn);
         activitySet = true;
@@ -2451,12 +2491,12 @@ function createAcpKernel(opts) {
             flushStreaming();
             clearActivity();
             cancelAllApprovals();
-            const finishedAt2 = Date.now();
+            const finishedAt = Date.now();
             if (!disposed) {
               emit.turnEnded(turn.id, {
                 interrupted: true,
-                workedMs: finishedAt2 - startedAt,
-                finishedAt: finishedAt2
+                workedMs: finishedAt - startedAt,
+                finishedAt
               });
             }
             return;
@@ -2490,6 +2530,33 @@ function createAcpKernel(opts) {
               data: image.data,
               mimeType: image.mediaType
             });
+          }
+          touchActivity();
+          if (stallAfterMs > 0) {
+            let lastCheckAt = Date.now();
+            stallTimer = setInterval(() => {
+              const now = Date.now();
+              const slept = now - lastCheckAt > stallCheckEveryMs + sleepToleranceMs;
+              lastCheckAt = now;
+              if (disposed || activeTurnId !== turn.id || cancelled)
+                return;
+              if (slept || pendingApprovals.size > 0) {
+                lastActivityAt = now;
+                return;
+              }
+              const limit = hasActiveToolOrTerminal(startedAt) ? toolStallAfterMs : stallAfterMs;
+              if (now - lastActivityAt < limit)
+                return;
+              stalled = true;
+              cancelled = true;
+              clearTurnTimers();
+              cancelAllApprovals();
+              if (client && !client.closed && acpSessionId) {
+                client.notify("session/cancel", { sessionId: acpSessionId });
+              }
+              stopClient();
+            }, stallCheckEveryMs);
+            stallTimer.unref?.();
           }
           const result = await client.request("session/prompt", { sessionId: acpSessionId, prompt }, { timeoutMs: 0 });
           flushStreaming();
@@ -2531,7 +2598,9 @@ function createAcpKernel(opts) {
           clearActivity();
           cancelAllApprovals();
           const finishedAt = Date.now();
-          if (!cancelled && !disposed) {
+          if (stalled && !disposed) {
+            emit.notice(`${turn.id}:error`, "error", `${opts.id} stopped answering and was restarted.`);
+          } else if (!cancelled && !disposed) {
             const msg = err instanceof Error ? err.message : String(err);
             emit.notice(`${turn.id}:error`, "error", msg);
           }
@@ -2541,24 +2610,37 @@ function createAcpKernel(opts) {
             finishedAt
           });
         } finally {
+          clearTurnTimers();
           if (activeTurnId === turn.id) {
             activeTurnId = null;
+            stalled = false;
             turnCostDeltaUsd = 0;
             turnUpdateUsage = null;
           }
         }
       },
       async cancel() {
+        const targetTurnId = activeTurnId;
         cancelled = true;
         cancelAllApprovals();
-        if (client && !client.closed && acpSessionId && activeTurnId) {
+        if (client && !client.closed && acpSessionId && targetTurnId) {
           client.notify("session/cancel", { sessionId: acpSessionId });
+        }
+        if (targetTurnId && cancelGraceMs > 0 && cancelGraceTimer === null) {
+          cancelGraceTimer = setTimeout(() => {
+            cancelGraceTimer = null;
+            if (disposed || activeTurnId !== targetTurnId)
+              return;
+            stopClient();
+          }, cancelGraceMs);
+          cancelGraceTimer.unref?.();
         }
       },
       answer(requestId, answer) {
         const pending = pendingApprovals.get(requestId);
         if (!pending)
           return;
+        touchActivity();
         pendingApprovals.delete(requestId);
         emit.interactionResolved(requestId);
         if (answer.type === "approval") {
@@ -2611,14 +2693,14 @@ function createAcpKernel(opts) {
   };
 }
 export {
-  formatForeignBriefReminder2 as formatForeignBriefReminder,
-  formatAcpMcpServers,
-  createAcpKernel,
-  AcpError,
-  AcpClient,
-  ACP_TIMEOUT_CODE,
-  ACP_METHOD_NOT_FOUND,
-  ACP_INVALID_PARAMS,
+  ACP_CLOSED_CODE,
   ACP_INTERNAL_ERROR,
-  ACP_CLOSED_CODE
+  ACP_INVALID_PARAMS,
+  ACP_METHOD_NOT_FOUND,
+  ACP_TIMEOUT_CODE,
+  AcpClient,
+  AcpError,
+  createAcpKernel,
+  formatAcpMcpServers,
+  formatForeignBriefReminder2 as formatForeignBriefReminder
 };

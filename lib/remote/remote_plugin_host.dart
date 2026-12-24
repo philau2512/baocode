@@ -137,8 +137,7 @@ class RemotePluginHost implements RemotePluginBridge {
     loopbackStarter,
     @visibleForTesting
     Future<List<InternetAddress>> Function(String host)? lookupHost,
-    @visibleForTesting
-    this._sessionFactory,
+    @visibleForTesting this._sessionFactory,
     @visibleForTesting this._allowInsecureHttp = false,
   }) : _hostsOverride = hosts,
        _manager = manager ?? _defaultManager,
@@ -291,6 +290,7 @@ class RemotePluginHost implements RemotePluginBridge {
     if (manager == null) {
       throw StateError('Plugin manager is not initialized.');
     }
+    await manager.ready;
     final record =
         manager.findByKernelId(pluginId) ?? manager.installedById(pluginId);
     if (record == null) {
@@ -848,8 +848,9 @@ class RemotePluginHost implements RemotePluginBridge {
       ...remoteLaunch.switches.disabledServers,
     };
     var disabledTools = <String, Set<String>>{
-      for (final entry
-          in McpBridge.disabledToolsFromSettings(currentFlagSettings).entries)
+      for (final entry in McpBridge.disabledToolsFromSettings(
+        currentFlagSettings,
+      ).entries)
         entry.key: Set<String>.of(entry.value),
     };
     for (final entry in remoteLaunch.switches.disabledTools.entries) {
@@ -920,8 +921,8 @@ class RemotePluginHost implements RemotePluginBridge {
           if (existing != null && _loopbacks.containsKey(existing.id)) {
             forward = existing;
           } else {
-            forward =
-                await (openingForwards[remotePort] ??= () async {
+            forward = await (openingForwards[remotePort] ??=
+                () async {
                   final created = await forwardLoopbackForHost(
                     sshHost,
                     remotePort,
@@ -971,9 +972,7 @@ class RemotePluginHost implements RemotePluginBridge {
       mcpSessionId = null;
       await Future.wait([
         closeMcpForwards(),
-        if (client != null &&
-            activeSessionId != null &&
-            !client.peer.isClosed)
+        if (client != null && activeSessionId != null && !client.peer.isClosed)
           client.pluginMcpClose(activeSessionId).catchError((Object _) {}),
       ]);
     }
@@ -1152,7 +1151,7 @@ class RemotePluginHost implements RemotePluginBridge {
         }
         return PluginClaudeTransport.encodeForeignBrief(
           encodedBriefLaunch,
-          _decodeForeignBrief(raw),
+          decodeForeignBrief(raw),
         );
       } on Object catch (error) {
         if (client != null && _isMethodNotFound(error)) {
@@ -1359,14 +1358,17 @@ class RemotePluginHost implements RemotePluginBridge {
           }
           return session;
         },
-        onModelsChanged: (models, efforts) {
-          manager.recordPluginModels(
-            canonicalId,
-            models,
-            efforts: efforts,
-            host: hostName,
-          );
-        },
+        onModelsChanged:
+            (models, efforts, {contexts = const {}, fast = const {}}) {
+              manager.recordPluginModels(
+                canonicalId,
+                models,
+                efforts: efforts,
+                contexts: contexts,
+                fast: fast,
+                host: hostName,
+              );
+            },
       );
     } on Object {
       await sessionBridge.close();
@@ -1403,7 +1405,8 @@ class RemotePluginHost implements RemotePluginBridge {
     return copy;
   }
 
-  static ForeignBrief _decodeForeignBrief(Map<String, Object?> raw) {
+  @visibleForTesting
+  static ForeignBrief decodeForeignBrief(Map<String, Object?> raw) {
     final files = <({String path, String type, String text})>[];
     if (raw['files'] case final List rawFiles) {
       for (final item in rawFiles) {
@@ -1438,6 +1441,7 @@ class RemotePluginHost implements RemotePluginBridge {
             String? pluginRoot,
           })
         >[];
+    final hasCommands = raw['commands'] is List;
     if (raw['commands'] case final List rawCommands) {
       for (final item in rawCommands) {
         if (item is! Map) continue;
@@ -1467,6 +1471,7 @@ class RemotePluginHost implements RemotePluginBridge {
       files: files,
       skills: skills,
       commands: commands,
+      commandsKnown: hasCommands,
     );
   }
 

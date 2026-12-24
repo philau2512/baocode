@@ -2971,6 +2971,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityPlanning => '正在规划下一步';
 
   @override
+  String get activityRetrying => '正在重试请求';
+
+  @override
+  String get activityRunningTool => '正在执行工具';
+
+  @override
+  String get activityWaitingSubagent => '正在等待子智能体';
+
+  @override
+  String get activityStalled => '长时间无进展，可能已卡住';
+
+  @override
   String get activityMusings =>
       '冥思苦想\n琢磨一下\n慢慢酝酿\n深思熟虑\n文火慢炖\n修修补补\n融会贯通\n反复掂量\n连点成线\n追一个直觉\n酝酿计划\n孵化方案\n权衡利弊\n理清头绪\n赶着一群 token\n召唤上下文\n请教小黄鸭\n在餐巾纸上打草稿\n眯眼看 diff\n数括号\n和编译器交朋友\n与类型系统谈判\n驯服边界情况\n追踪调用栈\n翻阅文档\n探索代码库\n摇一摇魔法 8 号球\n绑定 Monad\n求问神谕\n打磨计划\n打个腹稿\n掐指一算\n抽丝剥茧\n顺藤摸瓜\n在脑子里跑一遍\n把思路捋直\n拆解问题';
 
@@ -4071,7 +4083,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeSelectPlaceholder => '选择颜色主题';
 
   @override
-  String get themeObsidianIndigo => '曜石靛光 (Alpha)';
+  String get themeObsidianIndigo => '曜石靛光 (Beta)';
 
   @override
   String get dateNow => '现在';
@@ -4130,6 +4142,38 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get commonRefresh => '刷新';
+
+  @override
+  String get scmRefreshCurrentRepository => '刷新当前仓库状态';
+
+  @override
+  String get scmRescanProjectRepositories => '重新扫描项目仓库';
+
+  @override
+  String get scmRescanningProjectRepositories => '正在扫描项目仓库…';
+
+  @override
+  String get scmRescanProjectRepositoriesTooltip =>
+      '重新查找当前项目目录中的 Git 仓库，更新仓库列表。';
+
+  @override
+  String scmRescanRepositoriesFound(int count) {
+    return '发现 $count 个新仓库。';
+  }
+
+  @override
+  String get scmRescanRepositoriesUpToDate => '仓库列表已是最新。';
+
+  @override
+  String get scmRescanRepositoriesUpdated => '仓库列表已更新。';
+
+  @override
+  String get scmRescanRepositoriesNone => '未发现 Git 仓库。';
+
+  @override
+  String scmRescanRepositoriesFailed(String error) {
+    return '无法重新扫描项目仓库：$error';
+  }
 
   @override
   String get commonMoreActions => '更多操作...';
@@ -7969,7 +8013,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appearanceSettingsWordWrapDescription =>
-      '长行在编辑器宽度处折行，所有编辑器共用。编辑器右键菜单和命令面板（切换自动换行）也能切换。超过 5000 行的文件不折行。';
+      '长行在编辑器宽度处折行，所有编辑器共用。编辑器右键菜单和命令面板（切换自动换行）也能切换。';
 
   @override
   String get appearanceSettingsCodeMinimap => '代码缩略图';
@@ -14880,6 +14924,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pluginsCapQuota => '配额';
 
   @override
+  String get pluginsCapAccounts => '多账号';
+
+  @override
+  String get pluginsAccountUse => '使用';
+
+  @override
+  String get pluginsAccountActive => '当前';
+
+  @override
+  String get pluginsAccountRenameTitle => '重命名账号';
+
+  @override
+  String get pluginsAccountRenamePlaceholder => '账号备注名';
+
+  @override
+  String get pluginsAccountMoveUp => '上移';
+
+  @override
+  String get pluginsAccountMoveDown => '下移';
+
+  @override
+  String pluginsAccountRemoveConfirm(String label) {
+    return '确定移除账号「$label」吗？BaoCode 中保存的该账号凭据将被删除。';
+  }
+
+  @override
   String get pluginsCapAuxiliary => '辅助提示';
 
   @override
@@ -15086,4 +15156,55 @@ class AppLocalizationsZh extends AppLocalizations {
   String stashListHint(String modifier) {
     return '$modifier 点击多选 · 点击左侧图标快速完成 · 拖拽条目到输入框可引用';
   }
+
+  @override
+  String get orchestratorSavedModesHeading => '已保存的编排模式';
+
+  @override
+  String orchestratorSavedModesCount(int count) {
+    return '$count 个';
+  }
+
+  @override
+  String get orchestratorEditModeAction => '对话改';
+
+  @override
+  String get orchestratorEditModeTooltip => '在对话中调整此编排模式';
+
+  @override
+  String get orchestratorCreateModeAction => '+ 新建编排模式…';
+
+  @override
+  String get orchestratorCreateModeHint => 'AI 对话生成';
+
+  @override
+  String get orchestratorDesigningMode => '设计编排模式';
+
+  @override
+  String get orchestratorDesignPlaceholderEmpty =>
+      '描述你想要的协作分工，或让 AI 结合当前项目给出方案…';
+
+  @override
+  String get orchestratorDesignPlaceholderRefine => '继续告诉 AI 怎么调整角色、模型或规则…';
+
+  @override
+  String get orchestratorWarRoomPlaceholder => '直接发消息给指挥官，或使用 @角色 向团队成员插话…';
+
+  @override
+  String get orchestratorTeamMembersLabel => '当前群成员：';
+
+  @override
+  String get orchestratorTeamBarHint => '点成员即可 @ 发言';
+
+  @override
+  String get orchestratorChimeInLabel => '插话给：';
+
+  @override
+  String get orchestratorCoordinatorName => '指挥官';
+
+  @override
+  String get orchestratorFallbackActive => '已替补接力';
+
+  @override
+  String get orchestratorExitDesignAction => '退出设计';
 }

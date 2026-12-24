@@ -20,6 +20,10 @@ import '../kernel/kernel_registry.dart';
 import '../kernel/kernel_types.dart';
 import '../l10n/l10n.dart';
 import '../models/model_providers.dart';
+import '../orchestrator/orchestrator_runtime.dart'
+    show OrchestratorRuntimeRegistry;
+import '../orchestrator/orchestrator_session_store.dart'
+    show OrchestratorSessionStore;
 import '../theme/workbench_theme.dart' show ColorThemeStorage;
 import '../remote/remote_location.dart';
 import '../remote/ssh_host.dart' show SshHostState, SshHosts;
@@ -914,7 +918,11 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     SessionRecord session, {
     void Function(ChatSession session)? opened,
   }) {
-    if (_removed.contains(session.id)) return;
+    if (_removed.contains(session.id) ||
+        _orchestratorWorkerIds.contains(session.id) ||
+        OrchestratorRuntimeRegistry.isWorkerSession(session.id)) {
+      return;
+    }
     // Listed already, or it is an agent of this run.
     if (_threads.any(
       (thread) =>
@@ -1643,6 +1651,55 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
   /// Sessions pinned, by id, in the order the sidebar lists them; and
   /// archived. Claude Code keeps neither.
   final Set<String> _pinned = {}, _archived = {};
+
+  /// Session ids created internally by cross-agent orchestration workers:
+  /// persisted so catalog refreshes / restarts never pull internal worker
+  /// conversations into the user's formal sidebar conversation list.
+  final Set<String> _orchestratorWorkerIds = {};
+  static const _maxOrchestratorWorkerIds = 2000;
+
+  /// Whether [id] belongs to an internal orchestrator worker session rather
+  /// than a formal user conversation.
+  bool isOrchestratorWorkerSessionId(String id) =>
+      _orchestratorWorkerIds.contains(id);
+
+  /// Records [id] as an internal orchestrator worker session and removes any
+  /// thread with that id if a catalog refresh already listed it.
+  void markOrchestratorWorkerSession(String id) {
+    final trimmed = id.trim();
+    if (trimmed.isEmpty) return;
+    final added = _orchestratorWorkerIds.add(trimmed);
+    while (_orchestratorWorkerIds.length > _maxOrchestratorWorkerIds) {
+      _orchestratorWorkerIds.remove(_orchestratorWorkerIds.first);
+    }
+    var removedThread = false;
+    final matching = _threads
+        .where(
+          (thread) =>
+              thread.record?.id == trimmed ||
+              (thread.isOpen && thread.session.sessionId == trimmed),
+        )
+        .toList();
+    for (final thread in matching) {
+      if (_asides.remove(trimmed) != null) {
+        // Detach any legacy sidebar aside link cleanly.
+      }
+      _pendingAsides.remove(thread);
+      if (!identical(thread, _selected) && !thread.isOpen) {
+        _drop(thread);
+      } else {
+        _threads.remove(thread);
+        _listeners.remove(thread);
+        _snapshots.remove(thread);
+      }
+      removedThread = true;
+    }
+    if (added && _store != null) {
+      unawaited(OrchestratorSessionStore.instance.recordWorkerId(trimmed));
+    }
+    if (added || removedThread) _save();
+    if (removedThread) notifyListeners();
+  }
 
   void _setPinnedIds(Iterable<String> ids) {
     final ordered = {...ids};
@@ -3217,6 +3274,9 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     await _restoreDrafts();
     final store = _store;
     if (store == null) return;
+    _orchestratorWorkerIds.addAll(
+      await OrchestratorSessionStore.instance.loadWorkerIds(),
+    );
     final kept = await store.read();
     Map<String, String> strings(Object? raw) => {
       if (raw is Map)
@@ -3333,6 +3393,7 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
       if (sidebar['foldedAsides'] case final List<Object?> folded) {
         _foldedAsides.addAll(folded.whereType<String>());
       }
+      _orchestratorWorkerIds.addAll(list('orchestratorWorkers'));
     }
     if (kept['workspaces'] case final List<Object?> workspaces) {
       final root = workspaceDirectories.root;
@@ -3478,6 +3539,8 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
             id: {'parent': aside.parent, 'from': aside.from, 'at': ?aside.at},
         },
         'foldedAsides': [..._foldedAsides],
+        if (_orchestratorWorkerIds.isNotEmpty)
+          'orchestratorWorkers': [..._orchestratorWorkerIds],
       },
       'ide': {
         'folder': ?_ideFolder,
@@ -4109,6 +4172,59 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     final thread = _newThread(project);
     select(thread);
     return thread;
+  }
+
+  /// Creates an isolated background [ChatSession] for an internal
+  /// cross-agent orchestrator worker without registering it in [threads] or
+  /// the sidebar. Once the underlying kernel reports a [ChatSession.sessionId],
+  /// it is persisted in [_orchestratorWorkerIds] so catalog reloads never pull
+  /// it into the user's formal conversation list.
+  ChatSession openOrchestratorWorkerSession(
+    Project project, {
+    KernelDescriptor? kernel,
+    String? cwd,
+    SessionRecord? resume,
+  }) {
+    final workerCwd = (cwd != null && cwd.trim().isNotEmpty)
+        ? cwd.trim()
+        : project.path;
+    final resolvedKernel =
+        kernel ??
+        switch (agentSetup?.call(project.path)?.kernel) {
+          final id? => kernels.where((k) => k.id == id).firstOrNull,
+          null => null,
+        } ??
+        _preferredKernel;
+    final settings = _setUp(project.path, {
+      ..._preferredSettingsFor(project.path),
+      KernelChoiceKind.model.name: ?ModelProviders.current.defaultModel,
+    });
+    if (resume != null && resume.id.trim().isNotEmpty) {
+      markOrchestratorWorkerSession(resume.id);
+    }
+    final session = ChatSession(
+      kernel: resolvedKernel,
+      kernels: kernels,
+      kernelContext: KernelContext(
+        cwd: workerCwd,
+        resume: resume,
+        settings: settings,
+        workspace: () => _kernelWorkspace(workerCwd),
+      ),
+      historyCount: 0,
+    );
+    String? recordedId;
+    void trackSessionId() {
+      if (_disposed) return;
+      final sid = session.sessionId;
+      if (sid == null || sid.isEmpty || sid == recordedId) return;
+      recordedId = sid;
+      markOrchestratorWorkerSession(sid);
+    }
+
+    session.addListener(trackSessionId);
+    trackSessionId();
+    return session;
   }
 
   /// A new agent in [project] for something other than the window to send

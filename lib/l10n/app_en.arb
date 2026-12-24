@@ -1854,6 +1854,10 @@
     }
   },
   "activityPlanning": "Planning next move",
+  "activityRetrying": "Retrying request",
+  "activityRunningTool": "Running tool",
+  "activityWaitingSubagent": "Waiting for subagent",
+  "activityStalled": "Waiting for response (no progress)",
   "activityMusings": "Pondering\nNoodling\nPercolating\nCogitating\nSimmering\nMarinating\nTinkering\nGrokking\nMulling it over\nConnecting the dots\nChasing a hunch\nBrewing a plan\nHatching a plan\nWeighing the options\nUntangling threads\nHerding tokens\nSummoning context\nAsking the rubber duck\nReading the tea leaves\nSketching on a napkin\nDoodling in the margins\nSquinting at the diff\nCounting parentheses\nBefriending the compiler\nNegotiating with types\nWrangling edge cases\nTracing the stack\nFlipping through the docs\nSpelunking the codebase\nLining up the ducks\nShaking the magic 8-ball\nWarming up the neurons\nFolding thoughts\nBinding the monad\nAsking the oracle\nStirring the pot\nPolishing the plan",
   "@activityMusings": {
     "description": "What the agent 'does' while the model has yet to answer: whimsical phrases, one per line, shown one at a time with dots after them. Any number of lines."
@@ -2909,7 +2913,7 @@
   "themeAuto": "Auto",
   "themeFollowSystem": "Follow system",
   "themeSelectPlaceholder": "Select Color Theme",
-  "themeObsidianIndigo": "Obsidian Indigo (Alpha)",
+  "themeObsidianIndigo": "Obsidian Indigo (Beta)",
   "@themeObsidianIndigo": {
     "description": "Display name of the built-in Obsidian Indigo dark theme."
   },
@@ -3020,6 +3024,17 @@
     }
   },
   "commonRefresh": "Refresh",
+  "scmRefreshCurrentRepository": "Refresh Current Repository Status",
+  "scmRescanProjectRepositories": "Rescan Project Repositories",
+  "scmRescanningProjectRepositories": "Scanning project repositories…",
+  "scmRescanProjectRepositoriesTooltip": "Find Git repositories in the open project folders and update the repository list.",
+  "scmRescanRepositoriesFound": "{count, plural, =1{Found 1 new repository.} other{Found {count} new repositories.}}",
+  "@scmRescanRepositoriesFound": {"placeholders": {"count": {"type": "int"}}},
+  "scmRescanRepositoriesUpToDate": "Repository list is up to date.",
+  "scmRescanRepositoriesUpdated": "Repository list updated.",
+  "scmRescanRepositoriesNone": "No Git repositories found.",
+  "scmRescanRepositoriesFailed": "Could not rescan project repositories: {error}",
+  "@scmRescanRepositoriesFailed": {"placeholders": {"error": {"type": "String"}}},
   "commonMoreActions": "More Actions...",
   "commonCollapseAll": "Collapse All",
   "commonYes": "Yes",
@@ -5975,7 +5990,7 @@
   "appearanceSettingsLigatures": "Font Ligatures",
   "appearanceSettingsLigaturesDescription": "Draws sequences such as => and != as one glyph where the font has one. The terminal does not.",
   "appearanceSettingsWordWrap": "Word Wrap",
-  "appearanceSettingsWordWrapDescription": "Wraps long lines at the editor's width, in every editor. An editor's context menu and the Command Palette (Toggle Word Wrap) switch it too. Files of more than 5,000 lines are not wrapped.",
+  "appearanceSettingsWordWrapDescription": "Wraps long lines at the editor's width, in every editor. An editor's context menu and the Command Palette (Toggle Word Wrap) switch it too.",
   "appearanceSettingsCodeMinimap": "Code Minimap",
   "appearanceSettingsCodeMinimapDescription": "A minimap of the file at the right of the code editor, in every editor; it is not shown in an editor too narrow for it. An editor tab's context menu and the Command Palette (Toggle Minimap) switch it too.",
   "appearanceSettingsUiScale": "Interface Size",
@@ -9879,6 +9894,21 @@
   "pluginsCapSwarm": "Multi-agent swarm",
   "pluginsCapSubagents": "Subagents",
   "pluginsCapQuota": "Quota",
+  "pluginsCapAccounts": "Multi-account",
+  "pluginsAccountUse": "Use",
+  "pluginsAccountActive": "Active",
+  "pluginsAccountRenameTitle": "Rename account",
+  "pluginsAccountRenamePlaceholder": "Account label",
+  "pluginsAccountMoveUp": "Move up",
+  "pluginsAccountMoveDown": "Move down",
+  "pluginsAccountRemoveConfirm": "Remove account \"{label}\"? Its stored credentials in BaoCode will be deleted.",
+  "@pluginsAccountRemoveConfirm": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
   "pluginsCapAuxiliary": "Auxiliary prompts",
   "pluginsCapRemote": "Remote hosts",
   "pluginsCapAuth": "Authentication",
@@ -10001,5 +10031,28 @@
         "type": "String"
       }
     }
-  }
+  },
+  "orchestratorSavedModesHeading": "Saved orchestrator modes",
+  "orchestratorSavedModesCount": "{count}",
+  "@orchestratorSavedModesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "orchestratorEditModeAction": "Edit",
+  "orchestratorEditModeTooltip": "Adjust this orchestrator mode in chat",
+  "orchestratorCreateModeAction": "+ New orchestrator mode…",
+  "orchestratorCreateModeHint": "AI chat",
+  "orchestratorDesigningMode": "Design Mode",
+  "orchestratorDesignPlaceholderEmpty": "Describe how you want the team split, or ask AI to propose one for this repo…",
+  "orchestratorDesignPlaceholderRefine": "Tell AI how to adjust roles, models, or rules…",
+  "orchestratorWarRoomPlaceholder": "Message the coordinator, or use @member to speak directly to a teammate…",
+  "orchestratorTeamMembersLabel": "Team:",
+  "orchestratorTeamBarHint": "Click a member to @mention",
+  "orchestratorChimeInLabel": "Direct to:",
+  "orchestratorCoordinatorName": "Coordinator",
+  "orchestratorFallbackActive": "fallback",
+  "orchestratorExitDesignAction": "Exit design"
 }

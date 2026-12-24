@@ -29,6 +29,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart' show AppColors;
 import '../theme/code_font.dart';
 import '../theme/codicons.dart';
+import '../theme/theme_optical_widgets.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import 'ide_hover.dart';
 import 'ide_menu.dart';
@@ -314,9 +315,14 @@ class _PaneViewState extends State<_PaneView> {
             padding: islands
                 ? const EdgeInsets.all(IdePaneColors.headerInset)
                 : const EdgeInsets.symmetric(horizontal: 4),
-            child: Container(
+            child: OpticalControlSurface(
+              tier: OpticalControlTier.row,
+              hovered: _hoverHeader,
               padding: const EdgeInsets.only(left: 4),
-              decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(
+                islands ? Islands.rowRadius : 4,
+              ),
+              fallbackDecoration: BoxDecoration(
                 color: _hoverHeader ? IdePaneColors.hoverBackground : null,
                 borderRadius: BorderRadius.circular(
                   islands ? Islands.rowRadius : 4,

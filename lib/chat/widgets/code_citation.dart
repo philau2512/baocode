@@ -320,13 +320,7 @@ class _MarkdownQuoteBlockState extends State<MarkdownQuoteBlock> {
         ),
       ),
     );
-    return style != null
-        ? OpticalOutsetShadow(
-            borderRadius: BorderRadius.circular(8),
-            shadows: style.elev1Shadows,
-            child: card,
-          )
-        : card;
+    return card;
   }
 }
 
@@ -492,7 +486,6 @@ class _CodeCardState extends State<_CodeCard> with SidewaysWrap {
     // Built again for a new theme: its colors for the code.
     _colorSoon();
     final colors = themeColors;
-    final style = ThemeSurfaceStyle.current;
     final line = colors['chat.requestBorder'];
     final background = colors['textCodeBlock.background'];
     final card = MouseRegion(
@@ -546,13 +539,7 @@ class _CodeCardState extends State<_CodeCard> with SidewaysWrap {
         ),
       ),
     );
-    return style != null
-        ? OpticalOutsetShadow(
-            borderRadius: BorderRadius.circular(8),
-            shadows: style.elev1Shadows,
-            child: card,
-          )
-        : card;
+    return card;
   }
 
   Widget _copyButton(BuildContext context) => ChatUnselectable(

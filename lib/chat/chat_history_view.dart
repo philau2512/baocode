@@ -20,6 +20,7 @@ import '../ide/ide_menu.dart';
 import '../ide/ide_motion.dart';
 import '../ide/selection_bubble.dart';
 import '../l10n/l10n.dart';
+import '../orchestrator/ui/orchestrator_chat_actions.dart';
 import '../theme/app_theme.dart';
 import '../theme/pixel_snapped_text_scaler.dart';
 import '../theme/svg_icons.dart';
@@ -49,6 +50,7 @@ import 'side_panel/file_open.dart';
 import 'steadiness.dart';
 import 'step_folds.dart';
 import 'user_message_style.dart';
+import 'widgets/agent_message_block.dart' show ChatKernelScope;
 import 'widgets/chat_item_view.dart';
 import 'widgets/chat_minimap.dart';
 import 'widgets/edge_fade_mask.dart';
@@ -59,6 +61,9 @@ import 'widgets/hover_builder.dart';
 import 'widgets/message_time.dart';
 import 'widgets/turn_footer.dart';
 import 'widgets/user_message_bubble.dart';
+
+export '../orchestrator/ui/orchestrator_chat_actions.dart'
+    show OrchestratorChatActions;
 
 /// Virtualized, selectable conversation history followed by the live turn.
 /// Sticks to the bottom while the user is there.
@@ -71,6 +76,7 @@ class ChatHistoryView extends StatefulWidget {
     this.minimapRoom,
     this.onOpenAgent,
     this.onSetGoal,
+    this.orchestratorActions,
     this.onFindClosed,
     this.after,
     this.forkAfter,
@@ -98,6 +104,9 @@ class ChatHistoryView extends StatefulWidget {
 
   /// Sets a goal the agent proposed as the session's, from its card.
   final ValueChanged<String>? onSetGoal;
+
+  /// Interactive callbacks for in-chat Orchestrator Mode cards.
+  final OrchestratorChatActions? orchestratorActions;
 
   /// Where the focus goes once its find bar closes (see [find]).
   final VoidCallback? onFindClosed;
@@ -172,7 +181,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   );
 
   /// Steps the user opened (true) or closed (false). Others follow
-  /// [defaultExpanded]: open while they stream or run, closed once done.
+  /// [defaultExpanded] (closed by default).
   final Map<int, bool> _expanded = {};
 
   // --- Folds ---------------------------------------------------------------
@@ -270,9 +279,8 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   int? _liveStart;
 
   /// What shows of the turn under way only while it lasts, steadied: a
-  /// closed run's step under way, a thought open as it streams. What is
-  /// done in a blink never shows, rather than flash; what showed stays a
-  /// moment before it folds away.
+  /// closed run's step under way. What is done in a blink never shows,
+  /// rather than flash; what showed stays a moment before it folds away.
   late final Steadiness _steady = Steadiness(
     onChange: () {
       if (mounted) setState(() {});
@@ -315,6 +323,9 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   StepRow _rowAt(int index) {
     final item = _shownAt(index);
     final row = _folds.rowAt(index, item, _isFoldOpen);
+    if (item is OrchestratorChatItem) {
+      return (work: row.work, steps: row.steps, item: true);
+    }
     if (!_isLive(index) || !isQuickStep(item) || row.work != null) return row;
     final steps = _folds.stepsAt(index);
     if (steps != null && _foldOpen.containsKey(steps.key)) return row;
@@ -394,7 +405,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   Future<void> _loadUsageCalls(String id) async {
     final ledger = UsageLedger.current;
     final version = ledger.sessionVersion(id);
-    final calls = await ledger.ofSession(id);
+    final calls = await ledger.ofSessionCosts(id);
     if (!mounted || id != _usageSessionId) return;
     _usageSessionVersion = version;
     _usageCalls = calls;
@@ -933,7 +944,8 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   // What came meanwhile is in the feed already: only showing it waits.
 
   /// The least time between showings of streamed words: while watched (at
-  /// the end of the conversation, the app in front), and otherwise.
+  /// the end of the conversation in a visible window), and otherwise (scrolled
+  /// up or hidden).
   static const _wordsGap = Duration(milliseconds: 66);
   static const _wordsGapUnwatched = Duration(milliseconds: 250);
 
@@ -949,8 +961,10 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   bool get _watched =>
       _atBottom &&
       switch (SchedulerBinding.instance.lifecycleState) {
-        null || AppLifecycleState.resumed => true,
-        _ => false,
+        null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
+        AppLifecycleState.hidden ||
+        AppLifecycleState.paused ||
+        AppLifecycleState.detached => false,
       };
 
   /// Shows a change at once; streamed words waiting show with it.
@@ -1381,15 +1395,9 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
     super.dispose();
   }
 
-  /// Open as the user left it; else items follow [defaultExpanded] (steadied
-  /// for streaming thoughts).
-  bool _isExpanded(int index) {
-    if (_expanded[index] case final open?) return open;
-    final item = _shownAt(index);
-    final open = defaultExpanded(item);
-    if (!_isLive(index) || item is! ThinkingItem) return open;
-    return _steady.shows((#open, index), wanted: open);
-  }
+  /// Open as the user left it; else items follow [defaultExpanded].
+  bool _isExpanded(int index) =>
+      _expanded[index] ?? defaultExpanded(_shownAt(index));
 
   /// What row [index] shows: a run of thoughts as one (see [StepFolds]).
   ChatItem _shownAt(int index) => _folds.shownAt(index, _feed.itemAt(index));
@@ -4250,6 +4258,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
           _ => null,
         },
         onSetGoal: widget.onSetGoal,
+        orchestratorActions: widget.orchestratorActions,
       );
       shown = switch (item) {
         // Meanwhile over the item it gave way to.
@@ -4287,6 +4296,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                         tally: summary.tally,
                         edits: summary.edits,
                         images: summary.images,
+                        imageFiles: summary.imageFiles,
                         webIcons: summary.webIcons,
                         expanded: _isFoldOpen(fold),
                         onToggle: () => _toggleFold(fold),
@@ -4302,6 +4312,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                       return StepsFoldLine(
                         tally: summary.tally,
                         images: summary.images,
+                        imageFiles: summary.imageFiles,
                         webIcons: summary.webIcons,
                         expanded: _isFoldOpen(fold),
                         onToggle: () => _toggleFold(fold),
@@ -4461,6 +4472,10 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
     }
     if (item is KernelSwitchItem) return 22;
     if (previous is UserMessageItem) return 14;
+    if (previous is OrchestratorMemberActivityChatItem &&
+        item is OrchestratorMemberActivityChatItem) {
+      return 5;
+    }
     // Steps follow one another as a list.
     if (isStep(item) && isStep(previous)) return 0;
     return 10;
@@ -4519,6 +4534,12 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
   /// shown each frame.
   Widget? _built;
 
+  String? get _feedKernelId => switch (widget.feed) {
+    final ChatSession s => s.kernel.id,
+    final SubagentFeed f => f.session.kernel.id,
+    _ => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     _built = null;
@@ -4531,34 +4552,37 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
     final inset = _inset = ChatColumnInset.of(context);
     final insetLeft = _insetLeft = ChatColumnInset.leftOf(context);
     // A picture shown whole goes on to the others: ← and →.
-    return ChatImages(
-      all: _images,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final gutter = chatGutter(constraints.maxWidth);
-          final right = math.max(0.0, inset - gutter);
-          final left = math.max(0.0, insetLeft - gutter);
-          final minimapFits =
-              widget.minimap &&
-              ChatMinimap.besides(
-                    _columnIn(constraints.maxWidth),
-                    width: constraints.maxWidth,
-                    side: ChatMinimap.side.value,
-                  ) !=
-                  null;
-          if (_built == null ||
-              gutter != _gutter ||
-              right != _columnRight ||
-              left != _columnLeft ||
-              minimapFits != _minimapFits) {
-            _gutter = gutter;
-            _columnRight = right;
-            _columnLeft = left;
-            _minimapFits = minimapFits;
-            _built = _buildHistory(context);
-          }
-          return _built!;
-        },
+    return ChatKernelScope(
+      kernelId: _feedKernelId,
+      child: ChatImages(
+        all: _images,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final gutter = chatGutter(constraints.maxWidth);
+            final right = math.max(0.0, inset - gutter);
+            final left = math.max(0.0, insetLeft - gutter);
+            final minimapFits =
+                widget.minimap &&
+                ChatMinimap.besides(
+                      _columnIn(constraints.maxWidth),
+                      width: constraints.maxWidth,
+                      side: ChatMinimap.side.value,
+                    ) !=
+                    null;
+            if (_built == null ||
+                gutter != _gutter ||
+                right != _columnRight ||
+                left != _columnLeft ||
+                minimapFits != _minimapFits) {
+              _gutter = gutter;
+              _columnRight = right;
+              _columnLeft = left;
+              _minimapFits = minimapFits;
+              _built = _buildHistory(context);
+            }
+            return _built!;
+          },
+        ),
       ),
     );
   }
@@ -4771,6 +4795,7 @@ class _ChatHistoryViewState extends State<ChatHistoryView>
                       // Another conversation's: its glass not sprung over
                       // from where the last one's was.
                       key: ObjectKey(_feed),
+                      cacheKey: _feed,
                       rowCount: _feed.itemCount,
                       rowAt: _minimapRow,
                       span: _spanInView,
@@ -4901,55 +4926,84 @@ class _JumpToBottomButton extends StatelessWidget {
               const {'listFocus': true, 'inputFocus': false},
             ),
             position: IdeHoverPosition.above,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onTap,
-                child: switch (ThemeSurfaceStyle.current) {
-                  final style? => OpticalHoverRim(
-                    scale: SpecularScale.micro,
-                    borderRadius: BorderRadius.circular(14),
-                    showStaticRim: true,
-                    showInnerTopHighlight: true,
-                    outsetShadows: style.elev2Shadows,
-                    child: OpticalFrostedSurface(
+            child: Semantics(
+              button: true,
+              label: context.l10n.cmdTerminalScrollToBottom,
+              child: switch (ThemeSurfaceStyle.current) {
+                final style? => HoverBuilder(
+                  cursor: SystemMouseCursors.click,
+                  builder: (context, hovered) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTap,
+                    child: OpticalHoverRim(
+                      scale: SpecularScale.micro,
                       borderRadius: BorderRadius.circular(14),
-                      blurSigma: 14,
-                      topColor: style.composerFrostedTop,
-                      bottomColor: style.composerFrostedBottom,
-                      child: SizedBox.square(
-                        dimension: 28,
-                        child: Icon(
-                          Icons.arrow_downward_rounded,
-                          size: 15,
-                          color: AppColors.text,
+                      enabled: !themeColors.highContrast,
+                      showStaticRim: true,
+                      staticRimTopColor: hovered ? style.hoverRimTop : null,
+                      staticRimBottomColor: hovered
+                          ? style.hoverRimBottom
+                          : null,
+                      showInnerTopHighlight: false,
+                      outsetShadows: themeColors.highContrast
+                          ? null
+                          : style.elev2Shadows,
+                      child: OpticalFrostedSurface(
+                        borderRadius: BorderRadius.circular(14),
+                        topColor: hovered
+                            ? Color.alphaBlend(
+                                style.hoverFillStart,
+                                style.composerFrostedTop,
+                              )
+                            : style.composerFrostedTop,
+                        bottomColor: hovered
+                            ? Color.alphaBlend(
+                                style.hoverFillEnd,
+                                style.composerFrostedBottom,
+                              )
+                            : style.composerFrostedBottom,
+                        child: SizedBox.square(
+                          dimension: 28,
+                          child: Icon(
+                            Icons.arrow_downward_rounded,
+                            size: 15,
+                            color: hovered
+                                ? AppColors.textPrimary
+                                : AppColors.text,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  null => Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: AppColors.surfaceRaised,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.borderStrong),
-                      boxShadow: [
-                        BoxShadow(
-                          color: themeColors['widget.shadow'],
-                          blurRadius: 12,
-                        ),
-                      ],
-                    ),
-                    child: Icon(
-                      Icons.arrow_downward_rounded,
-                      size: 15,
-                      color: AppColors.text,
+                ),
+                null => MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onTap,
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: AppColors.surfaceRaised,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.borderStrong),
+                        boxShadow: [
+                          BoxShadow(
+                            color: themeColors['widget.shadow'],
+                            blurRadius: 12,
+                          ),
+                        ],
+                      ),
+                      child: Icon(
+                        Icons.arrow_downward_rounded,
+                        size: 15,
+                        color: AppColors.text,
+                      ),
                     ),
                   ),
-                },
-              ),
+                ),
+              },
             ),
           ),
         ),
