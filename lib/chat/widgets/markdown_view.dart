@@ -1058,14 +1058,6 @@ class _TableState extends State<_Table> with SidewaysWrap {
   final _table = GlobalKey();
 
   @override
-  void initState() {
-    super.initState();
-    // A table reads best wrapped to the width there is (its cells wrap)
-    // rather than scrolling sideways; the reader can still turn it off.
-    wrapped = true;
-  }
-
-  @override
   Widget build(BuildContext context) {
     final style = widget.style;
     final rows = <(bool, List<md.Element>)>[];

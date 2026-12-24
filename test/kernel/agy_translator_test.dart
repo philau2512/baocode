@@ -1001,6 +1001,105 @@ Free space 1.0M tokens (97%)''',
     expect(item2.removed, 1);
   });
 
+  test('edit_file with a nested Edits[] array diffs the real change', () async {
+    final tempDir = Directory.systemTemp.createTempSync('agy-edits-array-test');
+    addTearDown(() {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final file = File(p.join(tempDir.path, 'src.txt'));
+    // Only the edited (after) content exists on disk; no ACTIVE step captured a
+    // before, so the pre-fix path would diff an empty before against the whole
+    // file and over-count.
+    file.writeAsStringSync('l1\nl2a\nl2b\nl2c\nl3\nl4\nl5\n');
+
+    final events = <KernelEvent>[];
+    final translator = AgyTranslator(
+      emit: events.add,
+      nextSeq: () => events.length,
+      readFile: (path) async => file.readAsString(),
+    )..beginTurn('turn-edits');
+
+    translator.accept({
+      'event': 'step_update',
+      'step_update': {
+        'step_type': 'tool',
+        'tool_id': 'edit-1',
+        'tool_name': 'edit_file',
+        'state': 'COMPLETED',
+        'tool_info': {
+          'parameters': {
+            'Path': file.path,
+            'Edits': [
+              {'Target': 'l2\n', 'Replacement': 'l2a\nl2b\nl2c\n'},
+              {'Target': 'l4\n', 'Replacement': 'l4\nl5\n'},
+            ],
+          },
+        },
+      },
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final item = events
+        .whereType<ItemUpserted>()
+        .map((e) => e.item)
+        .whereType<CodeDiffItem>()
+        .single;
+    // Reconstructed before = l1,l2,l3,l4 -> +4 -1, not the whole 7-line file.
+    expect(item.added, 4);
+    expect(item.removed, 1);
+  });
+
+  test('edit_file tally uses the Target/Replacement region, not whole-file', () async {
+    final tempDir = Directory.systemTemp.createTempSync('agy-region-count-test');
+    addTearDown(() {
+      try {
+        tempDir.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+    final file = File(p.join(tempDir.path, 'src.txt'))
+      ..writeAsStringSync('q1\nq2\nq3\nq4\nq5\nq6\nq7\nq8\nq9\nq10\n');
+
+    final events = <KernelEvent>[];
+    final translator = AgyTranslator(
+      emit: events.add,
+      nextSeq: () => events.length,
+      readFile: (path) async => file.readAsString(),
+    )..beginTurn('turn-region');
+
+    // tool_info carries a whole-file original/new that share no lines (would
+    // diff as +10 -10); the real change is a one-line insert in the region.
+    translator.accept({
+      'event': 'step_update',
+      'step_update': {
+        'step_type': 'tool',
+        'tool_id': 'edit-1',
+        'tool_name': 'edit_file',
+        'state': 'COMPLETED',
+        'tool_info': {
+          'originalContent': 'p1\np2\np3\np4\np5\np6\np7\np8\np9\np10\n',
+          'newContent': 'q1\nq2\nq3\nq4\nq5\nq6\nq7\nq8\nq9\nq10\n',
+          'parameters': {
+            'Path': file.path,
+            'Target': 'q3\n',
+            'Replacement': 'q3\nq3b\n',
+          },
+        },
+      },
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    final item = events
+        .whereType<ItemUpserted>()
+        .map((e) => e.item)
+        .whereType<CodeDiffItem>()
+        .single;
+    // Region Target(q3) -> Replacement(q3,q3b) = +1 -0, not the whole-file +10 -10.
+    expect(item.added, 1);
+    expect(item.removed, 0);
+  });
+
   test('preserves strict temporal order between assistant texts and tool calls', () {
     final events = <KernelEvent>[];
     final transcript = Transcript();

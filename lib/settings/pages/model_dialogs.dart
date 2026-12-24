@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../chat/widgets/hover_builder.dart';
 import '../../ide/ide_button.dart';
 import '../../ide/ide_hover.dart';
 import '../../ide/ide_input.dart';
@@ -15,6 +16,8 @@ import '../../models/model_provider.dart';
 import '../../models/upstream.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/codicons.dart';
+import '../../theme/theme_optical_widgets.dart';
+import '../../theme/theme_surface_style.dart';
 import '../../theme/workbench_theme.dart' show themeColors;
 import 'models_page.dart' show ModelsSettingsPage;
 import 'settings_dropdown.dart';
@@ -42,35 +45,59 @@ class ModelCheckbox extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = themeColors;
     final onChanged = this.onChanged;
+    final style = ThemeSurfaceStyle.current;
     return Semantics(
       checked: checked,
       enabled: onChanged != null,
       label: semanticLabel,
       excludeSemantics: true,
       onTap: onChanged == null ? null : () => onChanged(!checked),
-      child: MouseRegion(
+      child: HoverBuilder(
         cursor: onChanged == null
             ? MouseCursor.defer
             : SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: onChanged == null ? null : () => onChanged(!checked),
-          child: Container(
+        builder: (context, hovered) {
+          final radius = BorderRadius.circular(style != null ? 4 : 3);
+          final box = Container(
             width: 16,
             height: 16,
             decoration: BoxDecoration(
-              color: colors['checkbox.background'],
-              border: Border.all(color: colors['checkbox.border']),
-              borderRadius: BorderRadius.circular(3),
+              color: style != null && checked
+                  ? AppColors.accent
+                  : colors['checkbox.background'],
+              border: Border.all(
+                color: style != null && checked
+                    ? AppColors.accent
+                    : style != null && hovered && onChanged != null
+                    ? style.rimTopColor
+                    : colors['checkbox.border'],
+              ),
+              borderRadius: radius,
             ),
             child: checked
                 ? Icon(
                     Codicons.check,
-                    size: 14,
-                    color: colors['checkbox.foreground'],
+                    size: style != null ? 13 : 14,
+                    color: style != null
+                        ? colors['button.foreground']
+                        : colors['checkbox.foreground'],
                   )
                 : null,
-          ),
-        ),
+          );
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onChanged == null ? null : () => onChanged(!checked),
+            child: style != null
+                ? OpticalHoverRim(
+                    scale: SpecularScale.micro,
+                    borderRadius: radius,
+                    enabled: onChanged != null && !colors.highContrast,
+                    semanticTint: checked ? AppColors.accent : null,
+                    child: box,
+                  )
+                : box,
+          );
+        },
       ),
     );
   }
@@ -490,11 +517,15 @@ class ModelBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = this.color ?? AppColors.textMuted;
+    final style = ThemeSurfaceStyle.current;
     final badge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(
+        color: style != null ? color.withValues(alpha: 0.08) : null,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: color.withValues(alpha: 0.5)),
+        border: Border.all(
+          color: color.withValues(alpha: style != null ? 0.24 : 0.5),
+        ),
       ),
       child: Text(
         label,
@@ -640,23 +671,17 @@ class _ModelEditDialogState extends State<ModelEditDialog> {
 
   bool get _adding => widget.model == null;
 
-  bool get _isAgy => widget.provider.protocol == ProviderProtocol.agy;
-
   /// [_protocol] as kept: none for a picture's model, or on an upstream
-  /// signed in to (Codex) or Antigravity ACP, whose models all go as it does.
+  /// signed in to (Codex), whose models all go as it does.
   ProviderProtocol? get _keptProtocol =>
-      _shownKind.generatesImages ||
-          widget.provider.protocol.usesAccounts ||
-          _isAgy
+      _shownKind.generatesImages || widget.provider.protocol.usesAccounts
       ? null
       : _protocol;
 
   /// Its address as kept: none where [_keptProtocol] is none for want of
   /// an endpoint of its own to speak to.
   String? get _keptEndpointUrl =>
-      _shownKind.generatesImages ||
-          widget.provider.protocol.usesAccounts ||
-          _isAgy
+      _shownKind.generatesImages || widget.provider.protocol.usesAccounts
       ? null
       : switch (_endpointUrl.text.trim()) {
           '' => null,
@@ -718,14 +743,14 @@ class _ModelEditDialogState extends State<ModelEditDialog> {
 
   void _save() {
     final l10n = context.l10n;
-    final tokens = _isAgy ? null : parseTokens(_context.text);
+    final tokens = parseTokens(_context.text);
     if (_idError(l10n) != null || tokens == -1) {
       setState(() => _tried = true);
       return;
     }
     final label = _label.text.trim();
     final model = widget.model;
-    final contexts = _isAgy ? null : _contexts;
+    final contexts = _contexts;
     Navigator.pop(
       context,
       model == null
@@ -873,7 +898,7 @@ class _ModelEditDialogState extends State<ModelEditDialog> {
                 ),
               )
             else ...[
-              if (!widget.provider.protocol.usesAccounts && !_isAgy)
+              if (!widget.provider.protocol.usesAccounts)
                 _field(
                   l10n.modelsEndpoint,
                   Column(
@@ -910,7 +935,7 @@ class _ModelEditDialogState extends State<ModelEditDialog> {
                     ],
                   ),
                 ),
-              if (!widget.provider.protocol.usesAccounts && !_isAgy)
+              if (!widget.provider.protocol.usesAccounts)
                 _field(
                   l10n.modelsEndpointUrl,
                   Column(
@@ -933,19 +958,18 @@ class _ModelEditDialogState extends State<ModelEditDialog> {
                     ],
                   ),
                 ),
-              if (!_isAgy)
-                _field(
-                  l10n.modelsContextWindow,
-                  IdeInputBox(
-                    controller: _context,
-                    placeholder: l10n.modelsContextWindowHint,
-                    semanticsLabel: l10n.modelsContextWindow,
-                    onSubmitted: (_) => _save(),
-                    validation: contextError == null
-                        ? null
-                        : IdeInputValidation(contextError),
-                  ),
+              _field(
+                l10n.modelsContextWindow,
+                IdeInputBox(
+                  controller: _context,
+                  placeholder: l10n.modelsContextWindowHint,
+                  semanticsLabel: l10n.modelsContextWindow,
+                  onSubmitted: (_) => _save(),
+                  validation: contextError == null
+                      ? null
+                      : IdeInputValidation(contextError),
                 ),
+              ),
               _field(
                 l10n.modelsEffortOptions,
                 _OptionList<String>(
@@ -963,28 +987,27 @@ class _ModelEditDialogState extends State<ModelEditDialog> {
                   ),
                 ),
               ),
-              if (!_isAgy)
-                _field(
-                  l10n.modelsContextOptions,
-                  _OptionList<int>(
-                    options: _contexts ?? ProviderModel.defaultContexts,
-                    description: l10n.modelsContextOptionsDescription,
-                    label: formatTokens,
-                    parse: (text) => switch (parseTokens(text)) {
-                      final tokens? when tokens > 0 => tokens,
-                      _ => null,
-                    },
-                    addHint: l10n.modelsContextAddHint,
-                    invalid: l10n.modelsContextInvalid,
-                    sorted: true,
-                    onChanged: (contexts) => setState(
-                      () => _contexts = _sameAs(
-                        contexts,
-                        ProviderModel.defaultContexts,
-                      ),
+              _field(
+                l10n.modelsContextOptions,
+                _OptionList<int>(
+                  options: _contexts ?? ProviderModel.defaultContexts,
+                  description: l10n.modelsContextOptionsDescription,
+                  label: formatTokens,
+                  parse: (text) => switch (parseTokens(text)) {
+                    final tokens? when tokens > 0 => tokens,
+                    _ => null,
+                  },
+                  addHint: l10n.modelsContextAddHint,
+                  invalid: l10n.modelsContextInvalid,
+                  sorted: true,
+                  onChanged: (contexts) => setState(
+                    () => _contexts = _sameAs(
+                      contexts,
+                      ProviderModel.defaultContexts,
                     ),
                   ),
                 ),
+              ),
               _check(
                 l10n.modelsNoImages,
                 !_images,

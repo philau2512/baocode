@@ -23,6 +23,7 @@ import '../models/model_providers.dart';
 import '../theme/workbench_theme.dart' show ColorThemeStorage;
 import '../remote/remote_location.dart';
 import '../remote/ssh_host.dart' show SshHostState, SshHosts;
+import '../remote_mcp/remote_mcp_kernel.dart';
 import 'agent_title.dart';
 import 'chat_grid.dart';
 import 'editor_launcher.dart';
@@ -4157,6 +4158,43 @@ class Workspace extends ChangeNotifier implements ColorThemeStorage {
     );
     _add(thread);
     _listen(thread); // Opens it.
+    return thread;
+  }
+
+  /// Returns an open [AgentThread] backed by [kernel] for [project]
+  /// (creating and listing one if needed), so external Remote MCP tool calls
+  /// appear live in Baocode's chat view.
+  AgentThread ensureRemoteMcpThread(
+    Project project,
+    RemoteMcpKernel kernel, {
+    String title = 'Remote MCP',
+  }) {
+    for (final existing in _threads) {
+      if (existing.project.path == project.path &&
+          existing.kernelId == kernel.descriptor.id &&
+          existing.isOpen &&
+          identical(existing.session.kernel, kernel.descriptor)) {
+        return existing;
+      }
+    }
+    final cwd = project.path;
+    final thread = AgentThread._(
+      project: project,
+      kernel: kernel.descriptor,
+      title: title,
+      updatedAt: DateTime.now(),
+      open: () => ChatSession(
+        kernel: kernel.descriptor,
+        kernels: [kernel.descriptor, ...kernels],
+        kernelContext: KernelContext(
+          cwd: cwd,
+          workspace: () => _kernelWorkspace(cwd),
+        ),
+        historyCount: 0,
+      ),
+    );
+    _add(thread);
+    _listen(thread);
     return thread;
   }
 

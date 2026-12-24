@@ -13,6 +13,7 @@ import '../../ide/file_service.dart' show TextEncodings;
 import '../../ide/git/commit_message.dart' show CommitMessagePromptSetting;
 import '../../ide/git/git_repository.dart' show GitAutoFetchSetting;
 import '../../ide/git/scm_view_style.dart' show IdeScmViewStyle;
+import '../../ide/review_auto_advance.dart';
 import '../../ide/terminal/terminal_clipboard.dart'
     show TerminalCopyOnSelection;
 import '../../ide/ide_button.dart';
@@ -339,6 +340,7 @@ class GeneralSettingsPage extends StatelessWidget {
         ?settings,
         TerminalCopyOnSelection.on,
         ExplorerCompactFolders.on,
+        ReviewAutoAdvance.on,
         FileEncodingSettings.defaultEncoding,
         FileEncodingSettings.autoGuess,
       ]),
@@ -654,6 +656,23 @@ class GeneralSettingsPage extends StatelessWidget {
                           );
                         } else {
                           ExplorerCompactFolders.set(on);
+                        }
+                      },
+                    ),
+                    SettingsSwitchRow(
+                      label: l10n.generalSettingsReviewAutoAdvance,
+                      description:
+                          l10n.generalSettingsReviewAutoAdvanceDescription,
+                      value: ReviewAutoAdvance.on.value,
+                      onChanged: (on) {
+                        ReviewAutoAdvance.on.value = on;
+                        if (settings != null) {
+                          _write(
+                            ReviewAutoAdvance.settingKey,
+                            ReviewAutoAdvance.setting(on),
+                          );
+                        } else {
+                          ReviewAutoAdvance.set(on);
                         }
                       },
                     ),

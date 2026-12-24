@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import '../chat/chat_width.dart';
 import '../theme/app_theme.dart';
 import '../theme/codicons.dart';
+import '../theme/theme_optical_widgets.dart';
+import '../theme/theme_surface_style.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 
 /// Shared spacing and sizing constants for full-page workspace views
@@ -75,7 +77,7 @@ class WorkspaceWidthBuilder extends StatelessWidget {
 }
 
 /// Unified pill-shaped search input used by both Plugins and Stash pages.
-class WorkspaceSearchField extends StatelessWidget {
+class WorkspaceSearchField extends StatefulWidget {
   const WorkspaceSearchField({
     super.key,
     required this.controller,
@@ -88,21 +90,39 @@ class WorkspaceSearchField extends StatelessWidget {
   final VoidCallback? onSubmit;
 
   @override
+  State<WorkspaceSearchField> createState() => _WorkspaceSearchFieldState();
+}
+
+class _WorkspaceSearchFieldState extends State<WorkspaceSearchField> {
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = themeColors;
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: controller,
+    final optical = ThemeSurfaceStyle.current;
+    final radius = BorderRadius.circular(WorkspacePageMetrics.searchRadius);
+    final field = ValueListenableBuilder<TextEditingValue>(
+      valueListenable: widget.controller,
       builder: (context, value, _) => SizedBox(
         height: WorkspacePageMetrics.searchHeight,
         child: TextField(
-          controller: controller,
-          onSubmitted: onSubmit == null ? null : (_) => onSubmit!(),
+          controller: widget.controller,
+          focusNode: _focus,
+          onSubmitted: widget.onSubmit == null
+              ? null
+              : (_) => widget.onSubmit!(),
           style: TextStyle(color: colors['input.foreground'], fontSize: 13),
           cursorColor: AppColors.text,
           cursorHeight: 15,
           decoration: InputDecoration(
             isDense: true,
-            hintText: placeholder,
+            hintText: widget.placeholder,
             hintStyle: TextStyle(
               color: colors['input.placeholderForeground'],
               fontSize: 13,
@@ -119,7 +139,7 @@ class WorkspaceSearchField extends StatelessWidget {
                     cursor: SystemMouseCursors.click,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onTap: controller.clear,
+                      onTap: widget.controller.clear,
                       child: Icon(
                         Codicons.close,
                         size: 13,
@@ -132,22 +152,33 @@ class WorkspaceSearchField extends StatelessWidget {
               minHeight: 30,
             ),
             contentPadding: const EdgeInsets.symmetric(vertical: 9),
-            filled: true,
+            filled: optical == null,
             fillColor: colors['input.background'],
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(
-                WorkspacePageMetrics.searchRadius,
-              ),
-              borderSide: BorderSide(color: AppColors.borderStrong),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(
-                WorkspacePageMetrics.searchRadius,
-              ),
-              borderSide: BorderSide(color: colors['focusBorder']),
-            ),
+            enabledBorder: optical == null
+                ? OutlineInputBorder(
+                    borderRadius: radius,
+                    borderSide: BorderSide(color: AppColors.borderStrong),
+                  )
+                : InputBorder.none,
+            focusedBorder: optical == null
+                ? OutlineInputBorder(
+                    borderRadius: radius,
+                    borderSide: BorderSide(color: colors['focusBorder']),
+                  )
+                : InputBorder.none,
           ),
         ),
+      ),
+    );
+    if (optical == null) return field;
+    return ListenableBuilder(
+      listenable: _focus,
+      child: field,
+      builder: (context, child) => OpticalInputSurface(
+        style: optical,
+        focused: _focus.hasFocus,
+        borderRadius: radius,
+        child: child!,
       ),
     );
   }
@@ -160,8 +191,9 @@ class WorkspaceSearchHeader extends StatelessWidget {
     super.key,
     required this.controller,
     required this.placeholder,
-    required this.filters,
     required this.sideInset,
+    this.filters,
+    this.divided = false,
     this.onSubmit,
     this.searchTrailing = const [],
     this.filterTrailing,
@@ -170,15 +202,29 @@ class WorkspaceSearchHeader extends StatelessWidget {
 
   final TextEditingController controller;
   final String placeholder;
-  final Widget filters;
+
+  /// The filter chips under the search; none when null.
+  final Widget? filters;
   final double sideInset;
+
+  /// A line under the header, over the panes it heads.
+  final bool divided;
   final VoidCallback? onSubmit;
   final List<Widget> searchTrailing;
   final Widget? filterTrailing;
   final List<Widget> below;
 
   @override
-  Widget build(BuildContext context) => Padding(
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: divided
+          ? Border(bottom: BorderSide(color: AppColors.partBorder))
+          : null,
+    ),
+    child: _buildPadded(),
+  );
+
+  Widget _buildPadded() => Padding(
     padding: EdgeInsets.fromLTRB(
       sideInset,
       WorkspacePageMetrics.topPadding,
@@ -200,32 +246,34 @@ class WorkspaceSearchHeader extends StatelessWidget {
             for (final widget in searchTrailing) widget,
           ],
         ),
-        const SizedBox(height: WorkspacePageMetrics.searchToFiltersGap),
-        if (filterTrailing case final trailing?)
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (constraints.maxWidth < 520) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+        if (filters case final filters?) ...[
+          const SizedBox(height: WorkspacePageMetrics.searchToFiltersGap),
+          if (filterTrailing case final trailing?)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth < 520) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      filters,
+                      const SizedBox(height: 6),
+                      Align(alignment: Alignment.centerRight, child: trailing),
+                    ],
+                  );
+                }
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    filters,
-                    const SizedBox(height: 6),
-                    Align(alignment: Alignment.centerRight, child: trailing),
+                    Expanded(child: filters),
+                    const SizedBox(width: 8),
+                    trailing,
                   ],
                 );
-              }
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(child: filters),
-                  const SizedBox(width: 8),
-                  trailing,
-                ],
-              );
-            },
-          )
-        else
-          filters,
+              },
+            )
+          else
+            filters,
+        ],
         ...below,
       ],
     ),
