@@ -489,6 +489,7 @@ class IdeResourceLabel extends StatelessWidget {
     this.strikeThrough = false,
     this.letter,
     this.letterColor,
+    this.badge,
     this.actions = const [],
   });
 
@@ -498,6 +499,7 @@ class IdeResourceLabel extends StatelessWidget {
   final bool strikeThrough;
   final String? letter;
   final Color? letterColor;
+  final String? badge;
 
   /// Shown before the letter (hover actions).
   final List<Widget> actions;
@@ -551,6 +553,18 @@ class IdeResourceLabel extends StatelessWidget {
               ),
             ),
             ...actions,
+            if (badge case final badge?)
+              Padding(
+                padding: const EdgeInsets.only(left: 5),
+                child: Text(
+                  badge,
+                  style: TextStyle(
+                    fontSize: size * .85,
+                    color: IdeListColors.description,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
             if (letter case final letter?)
               Padding(
                 padding: const EdgeInsets.only(left: 5),

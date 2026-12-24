@@ -200,6 +200,35 @@ class IdeExplorerLineCount extends ChangeNotifier {
     _scheduleNotify();
   }
 
+  /// Applies `explorerLineCount.*` values from [read], returning true if any
+  /// setting changed (and clearing the cache when it did).
+  bool applyFromSettings(Object? Function(String key) read) {
+    var changed = false;
+    final nextEnabled = (read(settingEnabled) as bool?) ?? true;
+    if (enabled != nextEnabled) {
+      enabled = nextEnabled;
+      changed = true;
+    }
+    final maxMb = read(settingMaxFileSize);
+    if (maxMb is num) {
+      final newMax = (maxMb * 1024 * 1024).round();
+      if (maxFileSize != newMax) {
+        maxFileSize = newMax;
+        changed = true;
+      }
+    }
+    final minLines = read(settingMinLineDisplay);
+    final newMin = (minLines is num) ? minLines.toInt() : 0;
+    if (minLineDisplay != newMin) {
+      minLineDisplay = newMin;
+      changed = true;
+    }
+    if (changed) {
+      clear();
+    }
+    return changed;
+  }
+
   void clear() {
     _cache.clear();
     _pending.clear();
