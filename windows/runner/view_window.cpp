@@ -724,7 +724,7 @@ ViewWindow::MessageHandler(HWND hwnd, UINT const message,
     case WM_ACTIVATE:
       if (LOWORD(wparam) != WA_INACTIVE) {
         if (view_ != nullptr) {
-          ReleaseModifiersLetGoElsewhere(view_);
+          ::ReleaseModifiersLetGoElsewhere(view_);
         }
         // Only visible windows report focus to Flutter: Attention::ShowMenu
         // calls SetForegroundWindow on a hidden main window to host the tray
