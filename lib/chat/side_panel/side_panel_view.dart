@@ -103,12 +103,14 @@ class AgentSidePanelArea extends StatefulWidget {
     this.railTop,
     this.hidden = false,
     this.roomComing = false,
+    this.chatHidden = false,
     this.conversation,
     this.bottom = 0,
     required this.child,
   });
 
   final AgentSidePanel panel;
+  final bool chatHidden;
 
   /// How far up from the bottom it ends beside the conversations: over
   /// the row under their cards (see [Islands.belowHeight]), its card's
@@ -338,6 +340,21 @@ class _AgentSidePanelAreaState extends State<AgentSidePanelArea> {
         // built anew as the rail, the scrim or the drag's cursor come and
         // go (the panel built anew mid-drag would drop the drag, and
         // leave the cursor's cover over the window).
+        if (widget.chatHidden && shown) {
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(
+                key: const ValueKey('panel'),
+                top: 0,
+                bottom: IslandFootHosted.of(context) ? 0 : widget.bottom,
+                left: 0,
+                right: 0,
+                child: widget.builder(context),
+              ),
+            ],
+          );
+        }
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -552,11 +569,15 @@ class AgentSidePanelView extends StatelessWidget {
     this.leading,
     this.windowTitleBar = true,
     this.previewTerminal,
+    this.terminalToggle,
+    this.showListToggle = true,
   });
 
   final AgentSidePanel panel;
   final ChatSession session;
   final Widget Function(Widget child)? previewTerminal;
+  final Widget? terminalToggle;
+  final bool showListToggle;
 
   /// Room kept at the left of its tabs: for the traffic lights, where it
   /// is at the window's top left.
@@ -716,6 +737,7 @@ class AgentSidePanelView extends StatelessWidget {
           inset: titleBarInset,
           leading: leading,
           windowTitleBar: windowTitleBar,
+          trailing: terminalToggle,
         ),
         body: switch (tabs.shown) {
           SidePanelSection.files => _filesPage(context, tabs),
@@ -877,16 +899,18 @@ class AgentSidePanelView extends StatelessWidget {
         tabs,
         tabs.files,
         active,
-        leading: IdeActionButton(
-          key: const ValueKey('side-panel-list-toggle'),
-          icon: panel.listShown
-              ? Codicons.layoutSidebarLeft
-              : Codicons.layoutSidebarLeftOff,
-          tooltip: panel.listShown
-              ? l10n.sidePanelHideList
-              : l10n.sidePanelShowList,
-          onPressed: panel.toggleList,
-        ),
+        leading: showListToggle
+            ? IdeActionButton(
+                key: const ValueKey('side-panel-list-toggle'),
+                icon: panel.listShown
+                    ? Codicons.layoutSidebarLeft
+                    : Codicons.layoutSidebarLeftOff,
+                tooltip: panel.listShown
+                    ? l10n.sidePanelHideList
+                    : l10n.sidePanelShowList,
+                onPressed: panel.toggleList,
+              )
+            : null,
       ),
       body: active == null
           ? _EmptySection(l10n.sidePanelSelectFile)
@@ -971,16 +995,18 @@ class AgentSidePanelView extends StatelessWidget {
           tabs,
           tabs.diffs,
           active,
-          leading: IdeActionButton(
-            key: const ValueKey('side-panel-list-toggle'),
-            icon: panel.listShown
-                ? Codicons.layoutSidebarLeft
-                : Codicons.layoutSidebarLeftOff,
-            tooltip: panel.listShown
-                ? l10n.sidePanelHideList
-                : l10n.sidePanelShowList,
-            onPressed: panel.toggleList,
-          ),
+          leading: showListToggle
+              ? IdeActionButton(
+                  key: const ValueKey('side-panel-list-toggle'),
+                  icon: panel.listShown
+                      ? Codicons.layoutSidebarLeft
+                      : Codicons.layoutSidebarLeftOff,
+                  tooltip: panel.listShown
+                      ? l10n.sidePanelHideList
+                      : l10n.sidePanelShowList,
+                  onPressed: panel.toggleList,
+                )
+              : null,
         ),
         body: active == null
             ? _EmptySection(l10n.sidePanelSelectFile)
@@ -1727,10 +1753,12 @@ class _SectionBar extends StatelessWidget {
     this.inset = 0,
     this.leading,
     this.windowTitleBar = true,
+    this.trailing,
   });
   final AgentSidePanel panel;
   final ChatSession session;
   final SidePanelTabs tabs;
+  final Widget? trailing;
 
   /// See [AgentSidePanelView.windowTitleBar].
   final bool windowTitleBar;
@@ -1829,6 +1857,7 @@ class _SectionBar extends StatelessWidget {
                     SidePanelSection.terminal: running,
                   }) +
                   _actionsWidth +
+                  (trailing == null ? 0 : 24) +
                   inset +
                   (leading == null ? 0 : _leadingWidth);
           return Row(
@@ -1866,6 +1895,10 @@ class _SectionBar extends StatelessWidget {
               ],
               const SizedBox(width: _SectionTab.spacing),
               const Spacer(),
+              if (trailing case final trailing?) ...[
+                Center(child: trailing),
+                const SizedBox(width: 2),
+              ],
               // Where it, the sidebar and the conversations are.
               Center(
                 child: Builder(
@@ -2427,16 +2460,22 @@ class SidePanelToggle extends StatelessWidget {
     super.key,
     required this.shown,
     required this.onTap,
+    this.atLeft = false,
     this.size = 24,
   });
 
   final bool shown;
   final VoidCallback onTap;
+  final bool atLeft;
   final double size;
 
   @override
   Widget build(BuildContext context) => SidebarIconButton(
-    icon: shown ? Codicons.layoutSidebarRight : Codicons.layoutSidebarRightOff,
+    icon: atLeft
+        ? (shown ? Codicons.layoutSidebarLeft : Codicons.layoutSidebarLeftOff)
+        : (shown
+              ? Codicons.layoutSidebarRight
+              : Codicons.layoutSidebarRightOff),
     tooltip: context.l10n.cmdToggleSidePanel,
     command: ChatCommandIds.toggleSidePanel,
     size: size,

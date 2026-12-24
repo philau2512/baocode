@@ -66,6 +66,8 @@ class WindowHeader extends StatefulWidget {
     this.onToggleTerminal,
     this.sidePanelShown = false,
     this.onToggleSidePanel,
+    this.leftPanelShown = false,
+    this.onToggleLeftPanel,
     this.chatTools = true,
     this.onOpenSettings,
     this.onCommand,
@@ -106,6 +108,9 @@ class WindowHeader extends StatefulWidget {
   /// Shows or hides the sidebar; with none (an agent's window has no
   /// sidebar), its toggle is not offered.
   final VoidCallback? onToggleSidebar;
+
+  final bool leftPanelShown;
+  final VoidCallback? onToggleLeftPanel;
 
   /// Over the IDE, which of its parts show, for its layout toggles.
   final IdeLayout? ideLayout;
@@ -233,6 +238,7 @@ class _WindowHeaderState extends State<WindowHeader> {
   /// The controls the window leaves to Flutter, read back as rectangles
   /// after each layout (see [_report]).
   final _toggle = GlobalKey(debugLabel: 'header sidebar');
+  final _leftPanel = GlobalKey(debugLabel: 'header left panel');
   final _panel = GlobalKey(debugLabel: 'header panel');
   final _chat = GlobalKey(debugLabel: 'header chat');
   final _menus = GlobalKey(debugLabel: 'header menus');
@@ -314,6 +320,24 @@ class _WindowHeaderState extends State<WindowHeader> {
         },
       },
     );
+    final sidebarOnRight = !ide && widget.sidebarAtRight;
+    final leftToggle = sidebarOnRight && widget.onToggleLeftPanel != null
+        ? KeyedSubtree(
+            key: _leftPanel,
+            child: SidebarIconButton(
+              icon: widget.leftPanelShown
+                  ? Codicons.layoutSidebarLeft
+                  : Codicons.layoutSidebarLeftOff,
+              tooltip: widget.leftPanelShown
+                  ? context.l10n.sidePanelHideList
+                  : context.l10n.sidePanelShowList,
+              size: 22,
+              iconSize: 16,
+              color: IdeActionButton.foreground,
+              onTap: widget.onToggleLeftPanel!,
+            ),
+          )
+        : null;
     final transparentOptical =
         ThemeSurfaceStyle.current != null &&
         (ide || title == null || Islands.on(context));
@@ -349,13 +373,23 @@ class _WindowHeaderState extends State<WindowHeader> {
               // Folded, the menus' button comes after the toggle, which is
               // first as by macOS's traffic lights; else the menu bar is.
               else if (widget.compact) ...[
-                toggle,
-                const SizedBox(width: 2),
+                if (!sidebarOnRight) ...[
+                  toggle,
+                  const SizedBox(width: 2),
+                ] else if (leftToggle != null) ...[
+                  leftToggle,
+                  const SizedBox(width: 2),
+                ],
                 menus,
               ] else ...[
                 menus,
-                const SizedBox(width: 4),
-                toggle,
+                if (!sidebarOnRight) ...[
+                  const SizedBox(width: 4),
+                  toggle,
+                ] else if (leftToggle != null) ...[
+                  const SizedBox(width: 4),
+                  leftToggle,
+                ],
               ],
               if (title != null)
                 // Its own pixels drag the window, as the rest of the strip.
@@ -395,7 +429,7 @@ class _WindowHeaderState extends State<WindowHeader> {
               // Under the settings, whose barrier takes their clicks, the
               // window's buttons alone (#312), as macOS's settings cover the
               // title bar's.
-              if (!settings) ..._tools(layout, ide),
+              if (!settings) ..._tools(layout, ide, sidebarOnRight ? toggle : null),
               const SizedBox(width: 10),
               WindowButtons(
                 minimizeKey: _minimize,
@@ -460,7 +494,11 @@ class _WindowHeaderState extends State<WindowHeader> {
   static const _quickOpenCommand = 'workbench.action.quickOpen';
 
   /// The tools on the right of the strip, before the window's buttons.
-  List<Widget> _tools(IdeLayout? layout, bool ide) => [
+  List<Widget> _tools(
+    IdeLayout? layout,
+    bool ide, [
+    Widget? rightSidebarToggle,
+  ]) => [
     if (layout != null) ...[
       KeyedSubtree(key: _panel, child: IdeLayoutToggle.panel(layout)),
       KeyedSubtree(key: _chat, child: IdeLayoutToggle.chat(layout)),
@@ -496,6 +534,7 @@ class _WindowHeaderState extends State<WindowHeader> {
           padding: const EdgeInsets.symmetric(horizontal: 2),
           child: SidePanelToggle(
             shown: widget.sidePanelShown,
+            atLeft: widget.sidebarAtRight,
             onTap: toggle,
             size: 22,
           ),
@@ -533,6 +572,10 @@ class _WindowHeaderState extends State<WindowHeader> {
         ),
       ),
     ],
+    if (rightSidebarToggle != null) ...[
+      const SizedBox(width: 6),
+      rightSidebarToggle,
+    ],
     if (ide) ...[
       const SizedBox(width: 8),
       KeyedSubtree(
@@ -563,6 +606,7 @@ class _WindowHeaderState extends State<WindowHeader> {
     final controls = <Rect>[
       for (final key in [
         _toggle,
+        _leftPanel,
         _menus,
         _panel,
         _chat,

@@ -599,7 +599,12 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
   /// Asked for where it had given way, or with no room for it and the
   /// docked sidebar, it stays and the sidebar gives way (see
   /// [_sidePanelLast]).
+  bool _chatHidden = false;
+
   void _sidePanelChanged() {
+    if (!_sidePanel.isShown && _chatHidden) {
+      _chatHidden = false;
+    }
     final asked = _sidePanel.asks != _sidePanelAsks;
     final gaveWay = _sidePanel.gaveWay();
     if (_sidePanel.isShown == _sidePanelShown &&
@@ -3993,12 +3998,21 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
       onToggleTerminal: ide || _terminals?.root == null
           ? null
           : _toggleTerminal,
-      sidePanelShown:
-          _sidePanel.isShown && !_sidePanelHidden && !_sidePanel.givenWay,
+      sidePanelShown: _sidePanel.isShown
+          ? !_chatHidden
+          : _sidePanel.isShown && !_sidePanelHidden && !_sidePanel.givenWay,
       onToggleSidePanel: ide || (agent ?? _workspace.current) == null
           ? null
-          : _toggleSidePanel,
-      chatTools: ide || (!_toolsInPanes && _titleInHeader),
+          : () {
+              if (_sidePanel.isShown) {
+                setState(() => _chatHidden = !_chatHidden);
+              } else {
+                _toggleSidePanel();
+              }
+            },
+      leftPanelShown: _sidePanel.isShown && _sidePanel.listShown,
+      onToggleLeftPanel: _sidePanel.isShown ? _sidePanel.toggleList : null,
+      chatTools: ide || !_toolsInPanes,
       onOpenFolder: _openFolder,
       onOpenSettings: () => unawaited(openSettings()),
       onToggleContextPanel: () {
@@ -4559,6 +4573,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
         bottom: Islands.belowHeight,
         // Customize, in place of the conversations, isn't one of theirs.
         hidden: _sidePanelHidden || _replacingChat,
+        chatHidden: _chatHidden,
         roomComing: _sidebarGivingWay,
         // Just under the row along the top of the conversation's card (see
         // [AgentSidePanelArea.defaultRailTop]).
@@ -4676,6 +4691,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
       panel: _sidePanel,
       session: thread.session,
       files: files,
+      showListToggle: !(!_toolsInPanes && _sidebarAtRight),
       previewTerminal: _terminalInSidePanel(thread)
           ? (child) => _withTerminal(child, thread, foot: false)
           : null,
@@ -5532,7 +5548,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
     // The terminal's and the side panel's toggles, on the card's row along
     // its top, under Windows' header as well: in the header only where it
     // has the title in place of that row (see [_titleInHeader]).
-    final cardTools = !embedded && !(place.alone && _titleInHeader);
+    final cardTools = !embedded && _toolsInPanes;
     final terminals = _terminals;
     final under = _workspace.grid.under(thread);
     // A pane's, before its title on its card: closing it, and those it
@@ -5567,9 +5583,11 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: _reloadButton(thread),
           ),
-        // The panel is under each conversation (see [_withTerminal]), so
-        // the button in a pane is that pane's project's.
-        if (showsTerminals && terminals != null)
+        // The panel is under each conversation (see [_withTerminal]), unless
+        // currently docked inside the side panel's preview area.
+        if (showsTerminals &&
+            terminals != null &&
+            !_terminalInSidePanel(thread))
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 2),
             child: ChatTerminalToggle(
@@ -5582,6 +5600,7 @@ class _WorkbenchState extends State<Workbench> implements WindowDelegate {
           padding: const EdgeInsets.symmetric(horizontal: 2),
           child: SidePanelToggle(
             shown: _sidePanelShownFor(thread),
+            atLeft: _sidePanel.atLeft,
             onTap: () => _toggleSidePanelOf(thread),
             size: 22,
           ),
