@@ -1035,8 +1035,8 @@ function expandShimPath(shimDir, rawPath, vars, env) {
   if (!cleaned)
     return null;
   if (/^(?:%~dp0|%dp0%|%!dp0!|!dp0!)/i.test(cleaned)) {
-    const normalized = cleaned.replace(/^(?:%~dp0|%dp0%|%!dp0!|!dp0!)[\\/]?/i, "").replaceAll("\\", "/");
-    return resolve(shimDir, normalized);
+    const normalized2 = cleaned.replace(/^(?:%~dp0|%dp0%|%!dp0!|!dp0!)[\\/]?/i, "").replaceAll("\\", "/");
+    return resolve(shimDir, normalized2);
   }
   const expanded = cleaned.replace(/%([A-Za-z_][A-Za-z0-9_]*)%/g, (full, name) => {
     const local = vars.get(name.toLowerCase());
@@ -1335,25 +1335,25 @@ function defineKernel(def) {
   return def;
 }
 export {
-  AccountBalancer,
-  BUILTIN_ACCOUNT_BALANCE_STRATEGIES,
-  PROTOCOL_VERSION,
-  buildBalanceOptions,
-  buildMcpEnvBindings,
-  createSessionEmitter,
-  defaultAccountUsedFraction,
-  defineKernel,
-  extractBearerToken,
-  findExecutable,
-  formatForeignBriefBody,
-  formatForeignBriefReminder,
-  isAccountAvailable,
-  isBuiltinBalanceStrategy,
-  parseCliArgs,
-  parseUnifiedDiff,
-  resolveLocalized,
-  resolveSessionMcpServers,
-  resolveSpawnCommand,
+  startLocalMcpEndpoint,
   splitPath,
-  startLocalMcpEndpoint
+  resolveSpawnCommand,
+  resolveSessionMcpServers,
+  resolveLocalized,
+  parseUnifiedDiff,
+  parseCliArgs,
+  isBuiltinBalanceStrategy,
+  isAccountAvailable,
+  formatForeignBriefReminder,
+  formatForeignBriefBody,
+  findExecutable,
+  extractBearerToken,
+  defineKernel,
+  defaultAccountUsedFraction,
+  createSessionEmitter,
+  buildMcpEnvBindings,
+  buildBalanceOptions,
+  PROTOCOL_VERSION,
+  BUILTIN_ACCOUNT_BALANCE_STRATEGIES,
+  AccountBalancer
 };

@@ -141,6 +141,12 @@ When you mention a specific file or folder in your reply (one you read, changed,
 - Write each path as a link, not as bare text or in backticks; links do not work inside inline code or code blocks, which keep the format of <citing_code>.
 </file_links>`;
 
+const SEARCH_COMMANDS = `<search_commands>
+When running \`rg\` (ripgrep) via \`run_command\`:
+- ALWAYS pass an explicit search path (e.g. \`rg -n "pattern" .\` or \`rg -n "pattern" src/\`). Never omit the path argument: when stdin is an open pipe, \`rg\` without a path waits on stdin indefinitely and hangs the command.
+- On Windows, if a path cannot be passed, redirect stdin from \`NUL\` (e.g. \`rg ... < NUL\`).
+</search_commands>`;
+
 const FORMATTING = `<formatting>
 The chat renders GitHub-flavored Markdown, and also:
 - Math (TeX): inline $E=mc^2$ or \\(...\\); display $$...$$ or \\[...\\] on lines of their own. Not in a \`\`\`math fence, which shows as code.
@@ -156,7 +162,7 @@ Writing style:
 </formatting>`;
 
 /** Default BaoCode chat formatting/citation prompt appended when omitted. */
-export const DEFAULT_APPENDED_SYSTEM_PROMPT = `${CITING_CODE}\n\n${FILE_LINKS}\n\n${FORMATTING}`;
+export const DEFAULT_APPENDED_SYSTEM_PROMPT = `${CITING_CODE}\n\n${FILE_LINKS}\n\n${SEARCH_COMMANDS}\n\n${FORMATTING}`;
 
 const PLAN_PRESENTED_FALLBACK =
   "Your plan is now shown to the user, who will start it or say what " +
