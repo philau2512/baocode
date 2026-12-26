@@ -110,7 +110,12 @@ class EditorPart extends StatelessWidget {
                 root: workspace.root,
                 decorationOf: (path) =>
                     workspace.gitAt(path)?.decorations?.file(path),
-                onSelect: (doc) => unawaited(editors.select(doc)),
+                // A click on a tab brings its editor to the front, with the
+                // keyboard (upstream focuses the editor on tab click, so the
+                // editor's shortcuts such as Ctrl+/ work without clicking
+                // into the text first).
+                onSelect: (doc) =>
+                    unawaited(editors.select(doc, focusEditor: true)),
                 onClose: (doc) => unawaited(editors.close(doc)),
                 onAction: editors.tabAction,
                 onMove: workspace.moveDocument,

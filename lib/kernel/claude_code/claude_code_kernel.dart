@@ -15,6 +15,12 @@ import '../../models/codex/codex_service.dart';
 import '../../icons/brand_logos.dart' show BrandLogo;
 import '../../models/launch_environment.dart';
 import '../../models/model_brand.dart';
+import '../../models/model_display_name.dart'
+    show
+        ModelDisplayNamesSetting,
+        resolveModelDisplayName,
+        resolveModelOptionLabels,
+        resolveProviderModelLabels;
 import '../../models/model_icons.dart';
 import '../../models/model_provider.dart';
 import '../../models/model_providers.dart';
@@ -28,8 +34,10 @@ import '../../settings/user_settings.dart';
 import '../../swarm/swarm_model.dart';
 import '../../usage/agy_usage_meter.dart';
 import '../../usage/claude_usage_meter.dart';
+import '../../usage/usage_capture.dart' show UsageHeaders, UsageScope;
 import '../../usage/usage_ledger.dart';
 import '../../workspace/editor_launcher.dart' show openExternal;
+import '../../workspace/session_tools.dart' show SessionTools;
 import '../agent_kernel.dart';
 import '../commit_attribution.dart';
 import '../extension_switches.dart';
@@ -165,15 +173,7 @@ class ClaudeCodeKernel
     ProviderEnvironment? providerEnvironment,
     Future<bool> Function(String url)? openLink,
     this.interruptTimeout = const Duration(seconds: 8),
-    this.stallWarnAfter = Duration.zero,
-    this.toolStallWarnAfter = Duration.zero,
-    this.stallAfter = Duration.zero,
-    this.toolStallAfter = Duration.zero,
-    this.stallCheckEvery = const Duration(seconds: 15),
-    this.stallSleepTolerance = const Duration(seconds: 10),
-    DateTime Function()? clock,
   }) : _openLink = openLink ?? openExternal,
-       _clock = clock ?? DateTime.now,
        _usageOffBy = usageOffBy ?? _usageOn,
        _providers = providers ?? ModelProviders.current,
        _providerEnvironment = providerEnvironment ?? providerLaunchEnvironment,
@@ -193,6 +193,9 @@ class ClaudeCodeKernel
     _bindPluginManager();
     KernelPluginManager.currentChanges.addListener(_pluginManagerChanged);
     ExtensionSwitches.changes?.addListener(_applySwitches);
+    _displayNamesChanges = ModelDisplayNamesSetting.changes;
+    _lastDisplayNames = ModelDisplayNamesSetting.current();
+    _displayNamesChanges?.addListener(_displayNamesChanged);
     _live.add(this);
     if (_modelRefreshWanted && _remoteHost == null && _builtinOffered) {
       scheduleMicrotask(() => unawaited(refreshBuiltinModels()));
@@ -291,14 +294,6 @@ class ClaudeCodeKernel
     }
   }
 
-  /// Production turn-stall watchdog defaults (wired via [KernelRegistry]):
-  /// warn after 90s silent waiting on upstream (5m during foreground tools),
-  /// auto-recover after 7m silent waiting on upstream (15m during tools).
-  static const defaultStallWarnAfter = Duration(seconds: 90);
-  static const defaultToolStallWarnAfter = Duration(minutes: 5);
-  static const defaultStallAfter = Duration(minutes: 7);
-  static const defaultToolStallAfter = Duration(minutes: 15);
-
   /// How many turns of a long session are read at first, from its end, and
   /// then each time the user asks for the earlier ones.
   static const _firstTurns = 10;
@@ -314,6 +309,8 @@ class ClaudeCodeKernel
   final ClaudeGoalReader? _readGoal;
   final ClaudeSessionForker? _forkSession;
   final ClaudeUsageSwitch _usageOffBy;
+  Listenable? _displayNamesChanges;
+  Map<String, String> _lastDisplayNames = const {};
 
   /// A build that refused an option BaoCode starts it with, run in a
   /// folder: whether another, newer, may be started instead (see
@@ -329,19 +326,7 @@ class ClaudeCodeKernel
   final CodexService? _codex;
   final ProviderEnvironment _providerEnvironment;
   final Duration interruptTimeout;
-  final Duration stallWarnAfter;
-  final Duration toolStallWarnAfter;
-  final Duration stallAfter;
-  final Duration toolStallAfter;
-  final Duration stallCheckEvery;
-  final Duration stallSleepTolerance;
-  final DateTime Function() _clock;
   Timer? _cancelWatchdog;
-  Timer? _turnStallWatchdog;
-  DateTime? _lastTurnProgressAt;
-  DateTime? _lastWatchdogCheckAt;
-  bool _stallWarned = false;
-  String? _stallWarnTurnId;
 
   static Future<String?> _usageOn() async => null;
 
@@ -886,6 +871,7 @@ class ClaudeCodeKernel
   };
 
   double? _cost;
+  bool _resumedLaunch = false;
 
   /// The conversation's requests to the model, by their message's id, and
   /// how the cache took their input: from the session's file when resumed
@@ -1030,6 +1016,35 @@ class ClaudeCodeKernel
         }
       }
       final workspace = _workspace;
+      final parentSessionId = workspace?.parentSessionId?.trim();
+      final effectiveParentSessionId =
+          (parentSessionId != null && parentSessionId.isNotEmpty)
+          ? parentSessionId
+          : null;
+      final workerName = workspace?.workerName?.trim();
+      final effectiveWorkerName = (workerName != null && workerName.isNotEmpty)
+          ? workerName
+          : null;
+      final isResumed = _sessionId != null && _sessionId!.isNotEmpty;
+      _resumedLaunch = isResumed;
+      if (env != null &&
+          (effectiveParentSessionId != null || effectiveWorkerName != null)) {
+        final existingHeaders =
+            env[ClaudeModelVariables.customHeadersVariable]?.trim() ?? '';
+        final headerLines = <String>[
+          if (effectiveParentSessionId != null)
+            '${UsageHeaders.parentSession}: $effectiveParentSessionId',
+          if (effectiveParentSessionId != null || effectiveWorkerName != null)
+            '${UsageHeaders.usageScope}: ${UsageScope(parentSessionId: effectiveParentSessionId, workerId: effectiveParentSessionId != null && _sessionId != null && _sessionId != effectiveParentSessionId ? _sessionId : null, workerName: effectiveWorkerName).toHeaderValue()}',
+        ];
+        final joined = headerLines.join('\n');
+        env = {
+          ...env,
+          ClaudeModelVariables.customHeadersVariable: existingHeaders.isEmpty
+              ? joined
+              : '$existingHeaders\n$joined',
+        };
+      }
       _launchedProvider = target.provider;
       _launchedModel = custom != null ? _model : null;
       _modelRefused = false;
@@ -1039,6 +1054,10 @@ class ClaudeCodeKernel
       _appliedSwitches = ExtensionSwitches.current();
       final sdkServers = ClaudeSdkTools.serversFor(_cwd);
       _launchEnv = env;
+      final launchDirs = <String>[
+        ...?workspace?.folders,
+        ...?workspace?.reaches,
+      ];
       final transport = await _start(
         _launched = ClaudeLaunch(
           cwd: _cwd,
@@ -1073,7 +1092,7 @@ class ClaudeCodeKernel
               custom != null &&
               _providers.builtinCoreOnly(custom.$1),
           pluginId: plugin?.record.id,
-          directories: [...?workspace?.folders, ...?workspace?.reaches],
+          directories: launchDirs,
           folderInstructions: workspace?.folders.isNotEmpty ?? false,
           // Long pastes are kept on this machine: only its agent reads them.
           // A remote one's reads the files of this machine's copied there.
@@ -1083,9 +1102,11 @@ class ClaudeCodeKernel
           instructions: workspace?.instructions,
           ownPrompt: workspace?.ownPrompt ?? false,
           approvesAll: workspace?.approvesAll ?? false,
+          noQuestions: workspace?.noQuestions ?? false,
           tools: workspace?.tools,
           userServers: workspace?.userServers ?? false,
           allowed: workspace?.allowedTools ?? const [],
+          disallowedTools: workspace?.disallowedTools ?? const [],
           models: switch (custom) {
             (final provider, _) => _requestedModels(provider),
             null => const [],
@@ -1117,6 +1138,8 @@ class ClaudeCodeKernel
           AgyUsageMeter(
             record: (call, {trace}) => UsageLedger.current.record(call),
             session: () => _sessionId,
+            parentSessionId: effectiveParentSessionId,
+            workerName: effectiveWorkerName,
             provider: record.id,
             providerName: record.manifest.label,
             protocol: record.id == 'antigravity' ? 'agy' : 'claude-stream',
@@ -1127,6 +1150,7 @@ class ClaudeCodeKernel
                 ? 'antigravity'
                 : record.id,
             recordEmptyFailures: record.id == 'antigravity',
+            resumedSession: isResumed,
             effort: effort,
           ),
         // Events-mode plugins (native ACP and custom CLI plugins) also bypass
@@ -1135,6 +1159,8 @@ class ClaudeCodeKernel
         (:final record, modelId: final selectedModel) => AgyUsageMeter(
           record: (call, {trace}) => UsageLedger.current.record(call),
           session: () => _sessionId,
+          parentSessionId: effectiveParentSessionId,
+          workerName: effectiveWorkerName,
           provider: record.id,
           providerName: record.manifest.label,
           protocol: 'plugin',
@@ -1143,6 +1169,7 @@ class ClaudeCodeKernel
               : selectedModel,
           fallbackModel: record.id,
           recordEmptyFailures: false,
+          resumedSession: isResumed,
           effort: effort,
         ),
         null when custom == null => ClaudeUsageMeter(
@@ -1154,6 +1181,8 @@ class ClaudeCodeKernel
               : UsageLedger.current.begin(key, progress),
           makeup: () => _shownDetail,
           session: () => _sessionId,
+          parentSessionId: effectiveParentSessionId,
+          workerName: effectiveWorkerName,
           providerName: 'Claude Code',
           quota: () => _quota,
         ),
@@ -1161,6 +1190,8 @@ class ClaudeCodeKernel
         _ => ClaudeUsageMeter(
           record: (call, {trace}) {},
           session: () => _sessionId,
+          parentSessionId: effectiveParentSessionId,
+          workerName: effectiveWorkerName,
         ),
       };
       // If a turn already began before launch finished (cold start or switch),
@@ -1174,7 +1205,8 @@ class ClaudeCodeKernel
           // of the CLI's, each a request of its own.
           'promptSuggestions': false,
           if (sdkServers.isNotEmpty) 'sdkMcpServers': sdkServers,
-          if (_editWatch != null) 'hooks': _editHooks,
+          if (_editWatch != null || SessionTools.orchestratorBridge != null)
+            'hooks': _editHooks,
         }),
       );
       if (_mode != _cliMode) {
@@ -1272,158 +1304,8 @@ class ClaudeCodeKernel
     _cancelWatchdog = null;
   }
 
-  void _clearStallWarning() {
-    final warnedTurn = _stallWarnTurnId;
-    _stallWarned = false;
-    _stallWarnTurnId = null;
-    if (warnedTurn != null && !_disposed) {
-      emit(ItemRemoved(nextSeq, 'stall-warn:$warnedTurn'));
-    }
-  }
-
-  void _clearTurnStallWatchdog() {
-    _turnStallWatchdog?.cancel();
-    _turnStallWatchdog = null;
-    _lastTurnProgressAt = null;
-    _lastWatchdogCheckAt = null;
-    _clearStallWarning();
-  }
-
-  void _startTurnStallWatchdog() {
-    _clearTurnStallWatchdog();
-    if (stallAfter <= Duration.zero && stallWarnAfter <= Duration.zero) return;
-    final now = _clock();
-    _lastTurnProgressAt = now;
-    _lastWatchdogCheckAt = now;
-    final minThreshold = [
-      if (stallWarnAfter > Duration.zero) stallWarnAfter,
-      if (stallAfter > Duration.zero) stallAfter,
-    ].reduce((a, b) => a < b ? a : b);
-    final quarter = Duration(
-      milliseconds: math.max(10, minThreshold.inMilliseconds ~/ 4),
-    );
-    final interval = stallCheckEvery < quarter ? stallCheckEvery : quarter;
-    _turnStallWatchdog = Timer.periodic(
-      interval,
-      (_) => _onTurnStallTick(interval),
-    );
-  }
-
-  void _noteTurnProgress() {
-    if (_turn == null || _disposed) return;
-    _lastTurnProgressAt = _clock();
-    if (_stallWarned) {
-      _clearStallWarning();
-      if (_translator.activity?.kind == KernelActivityKind.stalled) {
-        final nextKind = _translator.hasForegroundSubagentRunning
-            ? KernelActivityKind.waitingSubagent
-            : _translator.hasForegroundToolRunning
-            ? KernelActivityKind.runningTool
-            : KernelActivityKind.waiting;
-        _translator.reportActivity(KernelActivity(nextKind, _clock()));
-      }
-    }
-  }
-
-  static bool _isMeaningfulStreamEvent(Object? rawEvent) {
-    if (rawEvent is! Map) return false;
-    final type = rawEvent['type'];
-    if (type == 'ping' || type == 'message_start') return false;
-    if (type == 'content_block_delta') {
-      final delta = rawEvent['delta'];
-      if (delta is Map) {
-        final text =
-            delta['text'] ??
-            delta['thinking'] ??
-            delta['partial_json'] ??
-            delta['signature'];
-        return text is String && text.isNotEmpty;
-      }
-      return false;
-    }
-    return type is String && type.isNotEmpty;
-  }
-
-  static String _formatSilence(Duration duration) {
-    final seconds = duration.inSeconds;
-    if (seconds < 60) return '${math.max(1, seconds)}s';
-    final minutes = seconds ~/ 60;
-    final rem = seconds % 60;
-    return rem == 0 ? '${minutes}m' : '${minutes}m ${rem}s';
-  }
-
-  void _onTurnStallTick(Duration interval) {
-    final turn = _turn;
-    if (_disposed || turn == null) {
-      _clearTurnStallWatchdog();
-      return;
-    }
-    if (_starting != null) return;
-    final now = _clock();
-    final lastCheck = _lastWatchdogCheckAt;
-    _lastWatchdogCheckAt = now;
-    final slept =
-        lastCheck != null &&
-        now.difference(lastCheck) > interval + stallSleepTolerance;
-    if (slept || _permissions.isNotEmpty) {
-      _lastTurnProgressAt = now;
-      return;
-    }
-    final lastProgress = _lastTurnProgressAt ??= now;
-    final silentFor = now.difference(lastProgress);
-    final toolRunning = _translator.hasForegroundToolRunning;
-    final subagentRunning = _translator.hasForegroundSubagentRunning;
-    final warnLimit = toolRunning ? toolStallWarnAfter : stallWarnAfter;
-    final hardLimit = toolRunning ? toolStallAfter : stallAfter;
-
-    if (hardLimit > Duration.zero && silentFor >= hardLimit) {
-      final stuck = _transport;
-      _stoppedTurns.add(turn);
-      _clearTurnStallWatchdog();
-      emit(
-        ItemUpserted(
-          nextSeq,
-          'stall:$turn',
-          NoticeItem(
-            NoticeKind.error,
-            'No progress for ${_formatSilence(silentFor)}; stopped the stalled '
-            'request and restarted the runtime. Use Retry to run this turn again.',
-          ),
-        ),
-      );
-      _endTurn(interrupted: true);
-      if (stuck != null) _recoverFromStuckInterrupt(stuck);
-      return;
-    }
-
-    if (warnLimit > Duration.zero && silentFor >= warnLimit && !_stallWarned) {
-      _stallWarned = true;
-      _stallWarnTurnId = turn;
-      final phase = subagentRunning
-          ? 'waiting for subagent'
-          : toolRunning
-          ? 'waiting for tool execution'
-          : 'waiting for upstream response';
-      _translator.reportActivity(
-        KernelActivity(KernelActivityKind.stalled, lastProgress),
-      );
-      emit(
-        ItemUpserted(
-          nextSeq,
-          'stall-warn:$turn',
-          NoticeItem(
-            NoticeKind.warning,
-            'No progress for ${_formatSilence(silentFor)} ($phase). '
-            'The request may be stalled — you can Stop and Retry at any time.',
-          ),
-        ),
-      );
-    }
-  }
-
   void _teardown() {
     _clearCancelWatchdog();
-    _clearTurnStallWatchdog();
     _usage?.close();
     _usage = null;
     unawaited(_subscription?.cancel());
@@ -1580,6 +1462,8 @@ class ClaudeCodeKernel
     _pluginManager?.quotaChanges.removeListener(_pluginQuotaChanged);
     _pluginManager = null;
     ExtensionSwitches.changes?.removeListener(_applySwitches);
+    _displayNamesChanges?.removeListener(_displayNamesChanged);
+    _displayNamesChanges = null;
     _live.remove(this);
     _cancelSdkCalls();
     _stopFollowing();
@@ -1684,6 +1568,23 @@ class ClaudeCodeKernel
   /// to be answered only ([_askNote]). The CLI takes up all it queued as one
   /// turn: one of them waits there at a time (see [_holds]), the rest here.
   final Map<String, bool> _held = {};
+
+  /// Reference count of queued ids currently being cancelled inside
+  /// [_resendQueued]. Their [ItemRemoved] events are deferred until
+  /// [QueuedReplaced] is emitted so listeners keep visual slots and metadata
+  /// aligned with held items.
+  final Map<String, int> _resending = {};
+
+  /// Ids whose [ItemRemoved] event was deferred while in [_resending].
+  final Set<String> _deferredRemovals = {};
+
+  void _emitRemovedOrDefer(String turnId) {
+    if (_resending.containsKey(turnId)) {
+      _deferredRemovals.add(turnId);
+    } else {
+      emit(ItemRemoved(nextSeq, turnId));
+    }
+  }
 
   /// Whether a message queued now waits in [_held]: while another waits in
   /// the CLI, unless messages join the turn running (then all wait there,
@@ -1807,7 +1708,6 @@ class ClaudeCodeKernel
       ),
     );
     _translator.begin();
-    _startTurnStallWatchdog();
   }
 
   void _clearLastPrompt() {
@@ -1824,7 +1724,6 @@ class ClaudeCodeKernel
   }) {
     final turn = _turn;
     if (turn == null) return;
-    _clearTurnStallWatchdog();
     final unprompted = _turnUnprompted;
     final continuesTurnId = _turnContinuesId;
     _turn = null;
@@ -1838,12 +1737,17 @@ class ClaudeCodeKernel
     };
     _translator.settle();
     // As streamed, where it was: the agent's own requests, timed.
+    // Note: ClaudeCodeTranslator.turnUsage.inputTokens already includes cache
+    // read/write tokens (per existing TurnUsage contract), so preserve
+    // reasoningTokens and model without adding cacheRead/cacheCreation again.
     if (_translator.turnUsage case final streamed?) {
       usage = TurnUsage(
         inputTokens: streamed.inputTokens,
         outputTokens: streamed.outputTokens,
+        reasoningTokens: usage?.reasoningTokens ?? streamed.reasoningTokens,
         tokensPerSecond: streamed.tokensPerSecond,
         costUsd: usage?.costUsd,
+        model: usage?.model ?? streamed.model,
       );
     } else if (usage != null && usage.tokensPerSecond == null) {
       // Counted by the result alone: timed as it streamed all the same.
@@ -2009,7 +1913,7 @@ class ClaudeCodeKernel
     if (!_queued.contains(turnId)) return false;
     if (_held.remove(turnId) != null) {
       _queued.remove(turnId);
-      emit(ItemRemoved(nextSeq, turnId));
+      _emitRemovedOrDefer(turnId);
       return true;
     }
     if (!_running) return false;
@@ -2023,7 +1927,7 @@ class ClaudeCodeKernel
     }
     // The CLI tells of it as cancelled before it answers: then already
     // taken out (see _lifecycle).
-    if (_queued.remove(turnId)) emit(ItemRemoved(nextSeq, turnId));
+    if (_queued.remove(turnId)) _emitRemovedOrDefer(turnId);
     _release();
     return true;
   }
@@ -2133,25 +2037,62 @@ class ClaudeCodeKernel
   /// Those held here first, for none to be given the CLI meanwhile.
   void _resendQueued(List<String> order, {String? now}) {
     unawaited(() async {
-      final taken = {
-        for (final id in [
-          ...order.where(_held.containsKey),
-          ...order.where((id) => !_held.containsKey(id)),
-        ])
-          if (await cancelQueued(id)) id,
-      };
-      for (final id in order.where(taken.contains)) {
-        final turn = _sent[id]!;
-        send(
-          KernelTurn(
-            id: _newSessionId(),
-            text: turn.text,
-            mentions: turn.mentions,
-            images: turn.images,
-            notes: turn.notes,
-            now: id == now,
-          ),
-        );
+      final batch = order.toSet();
+      for (final id in batch) {
+        _resending[id] = (_resending[id] ?? 0) + 1;
+      }
+      try {
+        final taken = {
+          for (final id in [
+            ...order.where(_held.containsKey),
+            ...order.where((id) => !_held.containsKey(id)),
+          ])
+            if (await cancelQueued(id)) id,
+        };
+        final replacements = <String, String>{};
+        final turns = <KernelTurn>[];
+        for (final id in order.where(taken.contains)) {
+          final turn = _sent[id]!;
+          final newId = _newSessionId();
+          replacements[id] = newId;
+          turns.add(
+            KernelTurn(
+              id: newId,
+              text: turn.text,
+              mentions: turn.mentions,
+              images: turn.images,
+              notes: turn.notes,
+              now: id == now,
+            ),
+          );
+        }
+        if (replacements.isNotEmpty) {
+          emit(QueuedReplaced(nextSeq, replacements));
+        }
+        for (final id in batch) {
+          if ((_resending[id] == 1 || replacements.containsKey(id)) &&
+              _deferredRemovals.remove(id)) {
+            emit(ItemRemoved(nextSeq, id));
+          }
+        }
+        for (final turn in turns) {
+          send(turn);
+        }
+        if (turns.isNotEmpty) {
+          emit(QueueReordered(nextSeq, [..._queued]));
+        }
+      } finally {
+        for (final id in batch) {
+          final next = (_resending[id] ?? 1) - 1;
+          if (next <= 0) {
+            _resending.remove(id);
+            if (_deferredRemovals.remove(id)) {
+              emit(ItemRemoved(nextSeq, id));
+            }
+          } else {
+            _resending[id] = next;
+          }
+        }
       }
     }());
   }
@@ -2463,7 +2404,6 @@ class ClaudeCodeKernel
 
   @override
   void answer(String requestId, InteractionAnswer answer) {
-    _noteTurnProgress();
     final permission = _permissions.remove(requestId);
     if (permission?.sdk case final sdk?) {
       emit(InteractionResolved(nextSeq, requestId));
@@ -2533,6 +2473,19 @@ class ClaudeCodeKernel
     final tool = request['tool_name'] as String? ?? 'Tool';
     final input = (request['input'] as Map?)?.cast<String, Object?>() ?? {};
     final suggestions = request['permission_suggestions'] as List? ?? const [];
+    // Tools explicitly disallowed for this workspace (e.g. AskUserQuestion /
+    // EnterPlanMode / ExitPlanMode in unattended Design Studio or orchestrator
+    // workers) are denied immediately with actionable guidance.
+    if (_workspace?.disallowedTools.contains(tool) ?? false) {
+      _control!.respond(requestId, {
+        'behavior': 'deny',
+        'message':
+            tool == 'AskUserQuestion' || (_workspace?.noQuestions ?? false)
+            ? _noQuestions
+            : _toolDisabled,
+      });
+      return;
+    }
     // The plan is put to the user without waiting on them: its card
     // awaits, the turn ends, and their next message starts it (see
     // startBuilding) or says what should change. The CLI stays in Plan.
@@ -2540,6 +2493,13 @@ class ClaudeCodeKernel
       _control!.respond(requestId, {
         'behavior': 'deny',
         'message': ClaudeTranslator.planPresented,
+      });
+      return;
+    }
+    if (tool == 'AskUserQuestion' && (_workspace?.noQuestions ?? false)) {
+      _control!.respond(requestId, {
+        'behavior': 'deny',
+        'message': _noQuestions,
       });
       return;
     }
@@ -2836,7 +2796,6 @@ class ClaudeCodeKernel
         }
         _translator.translate(message);
       case 'system' when message['subtype'] == 'compact_boundary':
-        _noteTurnProgress();
         _translator.translate(message);
         _compacted(message);
       // The picked model's safeguards flagged a message: the session goes
@@ -2932,11 +2891,6 @@ class ClaudeCodeKernel
           _accountsLimited();
         }
         _translator.translate(message);
-        if (!_translator.isBackgroundOrigin(
-          message['parent_tool_use_id'] as String?,
-        )) {
-          _noteTurnProgress();
-        }
       case 'result':
         _result(message);
       case 'rate_limit_event':
@@ -2964,24 +2918,6 @@ class ClaudeCodeKernel
           }
         }
         _translator.translate(message);
-        final parent = message['parent_tool_use_id'] as String?;
-        if (message['type'] == 'stream_event') {
-          if (!_translator.isBackgroundOrigin(parent) &&
-              _isMeaningfulStreamEvent(message['event'])) {
-            _noteTurnProgress();
-          }
-        } else if (message['type'] == 'user') {
-          if (!_translator.isBackgroundOrigin(parent)) {
-            _noteTurnProgress();
-          }
-        } else if (message['type'] == 'system' &&
-            message['subtype'] == 'task_progress') {
-          final taskId = message['task_id'] as String?;
-          final toolUseId = message['tool_use_id'] as String?;
-          if (!_translator.isBackgroundTask(taskId, toolUseId)) {
-            _noteTurnProgress();
-          }
-        }
     }
   }
 
@@ -3070,13 +3006,33 @@ class ClaudeCodeKernel
     final input = (request['input'] as Map?)?.cast<String, Object?>();
     final tool = (input?['tool_input'] as Map?)?.cast<String, Object?>();
     final path = tool?['file_path'] ?? tool?['notebook_path'];
+    final callbackId = request['callback_id'];
+    if (callbackId == _beforeEdit &&
+        path is String &&
+        path.isNotEmpty &&
+        !ClaudeTranslator.isPlanPath(path)) {
+      final conflict = SessionTools.orchestratorBridge?.validateFileEdit(
+        workerSessionId: _sessionId ?? '',
+        filePath: path,
+      );
+      if (conflict != null && conflict.trim().isNotEmpty) {
+        _control?.respond(id, {
+          'hookSpecificOutput': {
+            'hookEventName': 'PreToolUse',
+            'permissionDecision': 'deny',
+            'permissionDecisionReason': conflict.trim(),
+          },
+        });
+        return;
+      }
+    }
     final watch = _editWatch;
-    // A plan is not a change to review.
+    // A plan file is not a change to review.
     if (watch != null &&
         path is String &&
         path.isNotEmpty &&
         !ClaudeTranslator.isPlanPath(path)) {
-      final told = switch (request['callback_id']) {
+      final told = switch (callbackId) {
         _beforeEdit => watch.beforeEdit(path),
         _afterEdit => watch.afterEdit(path),
         _ => null,
@@ -3147,6 +3103,10 @@ class ClaudeCodeKernel
   /// link to visit as leave to open it. Asked in any mode, as a question
   /// of the agent's is: it is not an action the approvals cover.
   void _elicitation(String requestId, Map<String, Object?> request) {
+    if (_workspace?.noQuestions ?? false) {
+      _control!.respond(requestId, {'action': 'decline'});
+      return;
+    }
     final server =
         request['display_name'] as String? ??
         request['mcp_server_name'] as String? ??
@@ -3202,7 +3162,7 @@ class ClaudeCodeKernel
         }
         _release();
       case 'cancelled':
-        if (_queued.remove(id)) emit(ItemRemoved(nextSeq, id));
+        if (_queued.remove(id)) _emitRemovedOrDefer(id);
         _release();
     }
   }
@@ -3210,12 +3170,17 @@ class ClaudeCodeKernel
   void _result(Map<String, Object?> message) {
     _clearCancelWatchdog();
     // The session's cost so far: the turn's is what it grew by (all of it
-    // when it fell, the CLI having started over).
+    // when it fell, the CLI having started over). On the first result of a
+    // resumed session without an explicit turn_cost_usd, treat total_cost_usd
+    // as the historical baseline so prior turns are not attributed to this one.
     double? turnCost;
     if (message['total_cost_usd'] case final num cost) {
+      final hadBaseline = _cost != null;
       final before = _cost ?? 0;
       _cost = cost.toDouble();
-      turnCost = _cost! >= before ? _cost! - before : _cost;
+      if (hadBaseline || !_resumedLaunch) {
+        turnCost = _cost! >= before ? _cost! - before : _cost;
+      }
       _reportStats();
     }
     if (_onPlugin) {
@@ -5227,6 +5192,22 @@ class ClaudeCodeKernel
       return _modelOptionsCache;
     }
     final providers = _providers.enabled;
+    final displayNames = ModelDisplayNamesSetting.current();
+    final builtinLabels = builtinOffered && _models.isNotEmpty
+        ? resolveModelOptionLabels([
+            for (final MapEntry(key: id, value: variants) in _models.entries)
+              (
+                id: id,
+                rawId: id,
+                // "Default (recommended)": the recommending goes without
+                // saying.
+                label: variants.first.label.replaceFirst(
+                  _recommendedSuffix,
+                  '',
+                ),
+              ),
+          ], overrides: displayNames)
+        : const <String, String>{};
     final fresh = [
       // Shown unless turned off in Settings → Models; never on BaoCode's
       // own core, which runs on the upstreams alone.
@@ -5246,32 +5227,38 @@ class ClaudeCodeKernel
           for (final MapEntry(key: id, value: variants) in _models.entries)
             KernelOption(
               id,
-              // "Default (recommended)": the recommending goes without
-              // saying.
-              variants.first.label.replaceFirst(_recommendedSuffix, ''),
+              builtinLabels[id] ??
+                  variants.first.label.replaceFirst(_recommendedSuffix, ''),
               Icons.bolt_rounded,
               variants.first.description,
               group: _builtinGroup,
               iconBuilder: _modelIcon(builtinProviderId, id),
             ),
       for (final provider in providers)
-        for (final info in provider.enabledModels)
-          KernelOption(
-            modelRef(provider.id, info.id),
-            provider.labelOf(info),
-            Icons.hub_outlined,
-            [
-              info.id,
-              if (info.contextWindow case final tokens?) formatTokens(tokens),
-            ].join(' · '),
-            group: KernelOptionGroup(
-              provider.id,
-              provider.name,
-              warning: _providers.error(provider.id),
-              iconBuilder: _providerIcon(provider.id),
-            ),
-            iconBuilder: _modelIcon(provider.id, info.id),
-          ),
+        for (final MapEntry(key: ref, value: label)
+            in resolveProviderModelLabels(
+              provider,
+              overrides: displayNames,
+            ).entries)
+          for (final info in provider.enabledModels)
+            if (modelRef(provider.id, info.id) == ref)
+              KernelOption(
+                ref,
+                label,
+                Icons.hub_outlined,
+                [
+                  info.id,
+                  if (info.contextWindow case final tokens?)
+                    formatTokens(tokens),
+                ].join(' · '),
+                group: KernelOptionGroup(
+                  provider.id,
+                  provider.name,
+                  warning: _providers.error(provider.id),
+                  iconBuilder: _providerIcon(provider.id),
+                ),
+                iconBuilder: _modelIcon(provider.id, info.id),
+              ),
       ..._pluginModelOptions(),
     ];
     _modelOptionsDirty = false;
@@ -5351,6 +5338,11 @@ class ClaudeCodeKernel
           ),
         );
       } else {
+        final displayNames = ModelDisplayNamesSetting.current();
+        final pluginLabels = resolveModelOptionLabels([
+          for (final m in cached)
+            (id: pluginModelRef(plugin.id, m.id), rawId: m.id, label: m.label),
+        ], overrides: displayNames);
         for (final m in cached) {
           final ref = pluginModelRef(plugin.id, m.id);
           if (selectedRef?.pluginId == plugin.id &&
@@ -5360,7 +5352,12 @@ class ClaudeCodeKernel
           options.add(
             KernelOption(
               ref,
-              m.label,
+              pluginLabels[ref] ??
+                  resolveModelDisplayName(
+                    ref,
+                    m.label,
+                    overrides: displayNames,
+                  ),
               m.icon,
               m.description,
               caution: m.caution,
@@ -5373,12 +5370,16 @@ class ClaudeCodeKernel
       if (selectedRef != null &&
           selectedRef.pluginId == plugin.id &&
           !sawSelected) {
+        final ref = pluginModelRef(plugin.id, selectedRef.modelId);
         options.add(
           KernelOption(
-            pluginModelRef(plugin.id, selectedRef.modelId),
-            selectedRef.modelId == pluginDefaultModelId
-                ? 'Default'
-                : selectedRef.modelId,
+            ref,
+            resolveModelDisplayName(
+              ref,
+              selectedRef.modelId == pluginDefaultModelId
+                  ? 'Default'
+                  : selectedRef.modelId,
+            ),
             Icons.hub_outlined,
             '',
             iconBuilder: iconBuilder,
@@ -5593,6 +5594,19 @@ class ClaudeCodeKernel
       'messages. Ask them in your reply instead, briefly, and wait for '
       'their answer.';
 
+  /// The answer to a question when asking the user is strictly forbidden
+  /// (e.g. Orchestrator Design Studio or unattended background workers).
+  static const _noQuestions =
+      'Questions are disabled in this unattended session: do NOT call '
+      'AskUserQuestion and do NOT ask the user clarifying questions in your '
+      'reply. Proceed immediately with sensible defaults based on the '
+      'available context and tools.';
+
+  /// The answer when a disallowed tool is somehow requested by an external CLI.
+  static const _toolDisabled =
+      'This tool is disabled in this session. Proceed directly without '
+      'calling it.';
+
   /// The answer to what would be asked in Don't ask.
   static const _notAsked =
       'The user is not asked in this mode, and this is not pre-approved.';
@@ -5607,12 +5621,9 @@ class ClaudeCodeKernel
   /// The CLI's mode for the approvals picked. Full access is not the
   /// CLI's bypassPermissions, which it refuses as root and cannot switch
   /// to unless started allowing it: it accepts edits, and what it asks
-  /// about otherwise is approved in [_permission]. Local plugins keep that
-  /// mapping for the same reason, while remote-workspace plugins receive the
-  /// real `bypassPermissions` mode so their remote MCP server tracks it.
-  String get _cliApproval =>
-      !(_onPlugin && RemoteLocation.isRemote(_cwd)) &&
-          _approval == 'bypassPermissions'
+  /// about otherwise is approved in [_permission]. Plugins do not share
+  /// that CLI restriction and receive the real `bypassPermissions` mode.
+  String get _cliApproval => !_onPlugin && _approval == 'bypassPermissions'
       ? 'acceptEdits'
       : _approval;
 
@@ -5909,6 +5920,14 @@ class ClaudeCodeKernel
       }
     },
   );
+
+  void _displayNamesChanged() {
+    if (_disposed) return;
+    final next = ModelDisplayNamesSetting.current();
+    if (mapEquals(next, _lastDisplayNames)) return;
+    _lastDisplayNames = next;
+    emitInfoChanged();
+  }
 
   @override
   void emitInfoChanged() {

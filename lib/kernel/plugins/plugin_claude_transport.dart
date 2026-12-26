@@ -21,11 +21,13 @@ import 'package:bao_remote/acp.dart'
         McpHttpServer,
         handoffReminder,
         handoffTranscript;
-import 'package:bao_remote/local.dart' show ClaudeEnvironment, SessionIndexStore;
+import 'package:bao_remote/local.dart'
+    show ClaudeEnvironment, SessionIndexStore;
 import 'package:path/path.dart' as p;
 
 import '../../chat/chat_models.dart';
 import '../agent_kernel.dart';
+import '../claude_code/claude_code_translator.dart' show ClaudeTranslator;
 import '../claude_code/claude_code_transport.dart';
 import '../claude_code/claude_storage_io.dart' show ClaudeStorage;
 import '../extension_switches.dart';
@@ -495,6 +497,7 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
       _pendingStoreFile = null;
     }().whenComplete(() => _hydratingStore = null);
   }
+
   final PluginKernelFactory _createKernel;
   final String? handoffDir;
   final PluginModelsCallback? onModelsChanged;
@@ -891,6 +894,29 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
             _mergeMcpStatuses(pluginServers, bridged),
           ),
         });
+      case 'mcp_toggle':
+        final plugin = _plugin;
+        final name = request['serverName'];
+        final enabled = request['enabled'];
+        if (plugin is! PluginKernel ||
+            name is! String ||
+            name == _remoteServerName ||
+            enabled is! bool ||
+            !_hasCapability(plugin, KernelCapability.mcpServers)) {
+          _refuse(id, 'MCP server unavailable');
+          return;
+        }
+        try {
+          await _requestMcp(plugin, 'setEnabled', name: name, enabled: enabled);
+          if (!_closed) _respond(id);
+        } on Object {
+          if (!_closed) {
+            _refuse(
+              id,
+              'Cannot change this MCP server during the current session',
+            );
+          }
+        }
       case 'mcp_authenticate':
       case 'mcp_reconnect':
         await _handleMcpAction(
@@ -963,17 +989,24 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
     PluginKernel plugin,
     String action, {
     String? name,
+    bool? enabled,
   }) async {
     if (!await plugin.ensureCreated() ||
         _closed ||
         !identical(plugin, _plugin)) {
       throw StateError('MCP session unavailable');
     }
+    final timeout = switch (action) {
+      'refresh' => const Duration(seconds: 5),
+      'setEnabled' => const Duration(seconds: 45),
+      _ => const Duration(seconds: 15),
+    };
     final reply = await plugin.process.request('session/mcp', {
       'instanceId': plugin.instanceId,
       'action': action,
       'name': ?name,
-    }, Duration(seconds: action == 'refresh' ? 5 : 15));
+      'enabled': ?enabled,
+    }, timeout);
     if (_closed || !identical(plugin, _plugin)) {
       throw StateError('MCP session unavailable');
     }
@@ -1553,7 +1586,7 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
         ..mcpServersProvider = _ensureMcpServers
         ..sdkServersProvider = (() => List<String>.unmodifiable(_sdkServers))
         ..briefProvider = (() => _ensureBriefPayload(markSent: true))
-        ..launchOptions = _buildLaunchOptions()
+        ..launchOptions = _buildLaunchOptions(plugin)
         ..onMcpCall = _handleMcpCall
         ..onStoreNote = _handleStoreNote
         ..onReadStoreChain = _readStoreChain
@@ -1937,8 +1970,7 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
           KernelActivityKind.waiting ||
           KernelActivityKind.retrying ||
           KernelActivityKind.runningTool ||
-          KernelActivityKind.waitingSubagent ||
-          KernelActivityKind.stalled => 'requesting',
+          KernelActivityKind.waitingSubagent => 'requesting',
           null => null,
         };
         _emit({'type': 'system', 'subtype': 'status', 'status': status});
@@ -2021,6 +2053,7 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
         _handleItemRemoved(id);
       case HistoryPrepended() ||
           QueueReordered() ||
+          QueuedReplaced() ||
           FileEdited() ||
           PlanWritten() ||
           ChangesReverted() ||
@@ -2169,8 +2202,34 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
             'uuid': newUuid(),
           });
         }
-      case PlanItem():
-        return;
+      case PlanItem(:final status, :final text, :final path):
+        // The shared chat replays tool frames, not plugin ChatItems. Publish
+        // only the finished proposal, once, and leave the decision to the user.
+        if (!_hasCapability(_plugin, KernelCapability.startPlans) ||
+            status != PlanStatus.awaiting ||
+            _calls.containsKey(id)) {
+          return;
+        }
+        if ((text == null || text.isEmpty) && path.isEmpty) return;
+        _closeOpen();
+        final call = _calls[id] = _TrackedCall(
+          claudeId: _makeToolId(id),
+          name: 'ExitPlanMode',
+          told: true,
+        );
+        _emitAssistant(_nextMessageId(), [
+          {
+            'type': 'tool_use',
+            'id': call.claudeId,
+            'name': call.name,
+            'input': {'plan': ?text, if (path.isNotEmpty) 'planFilePath': path},
+          },
+        ]);
+        _finishCall(
+          call,
+          output: ClaudeTranslator.planPresented,
+          isError: true,
+        );
     }
   }
 
@@ -3219,8 +3278,13 @@ class PluginClaudeTransport implements ClaudeCodeTransport {
 
   // --- Wire Protocol v2 bridges (MCP, ForeignBrief, claude-stream, events) ---
 
-  Map<String, Object?> _buildLaunchOptions() => {
-    'switches': launch.switches.toSettings(),
+  Map<String, Object?> _buildLaunchOptions(AgentKernel plugin) => {
+    'switches': {
+      ...launch.switches.toSettings(),
+      if (!_isClaudeStream &&
+          _hasCapability(plugin, KernelCapability.startPlans))
+        'planCards': true,
+    },
     'persist': launch.persist,
     'approvesAll': launch.approvesAll,
     'autocompact': ?launch.autocompact,
@@ -5347,9 +5411,8 @@ class _EditWatchBridge implements EditWatch {
   if (indexDir != null && indexDir.isNotEmpty) {
     try {
       final stat = file.statSync();
-      final idx = SessionIndexStore(
-        cacheDir: indexDir,
-      ).loadDisk(filePath, includeTexts: false);
+      final idx = SessionIndexStore(cacheDir: indexDir)
+          .loadDisk(filePath, includeTexts: false);
       if (idx != null &&
           idx.size == stat.size &&
           idx.modified == stat.modified.microsecondsSinceEpoch) {

@@ -933,7 +933,7 @@ class IdeScmViewState extends State<IdeScmView>
               IdePaneAction(
                 icon: Codicons.refresh,
                 tooltip: l10n.commonRefresh,
-                onPressed: () => unawaited(_refreshRepositories()),
+                onPressed: _refreshRepositories,
               ),
               IdeMenuButton(
                 icon: Codicons.ellipsis,
@@ -965,7 +965,7 @@ class IdeScmViewState extends State<IdeScmView>
                 IdePaneAction(
                   icon: Codicons.refresh,
                   tooltip: l10n.commonRefresh,
-                  onPressed: () => unawaited(git.refresh()),
+                  onPressed: git.refresh,
                 ),
               ],
               body: _graphList(git),
@@ -3575,7 +3575,7 @@ class _InlineAction extends StatelessWidget {
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onPressed;
+  final FutureOr<void> Function() onPressed;
 
   @override
   Widget build(BuildContext context) => IdeActionButton(
