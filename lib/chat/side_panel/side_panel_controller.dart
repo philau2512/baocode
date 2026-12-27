@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 
+import '../../ide/explorer_line_count.dart';
 import '../../ide/file_service.dart';
 import '../../ide/git/git_branch_tree.dart' show IdeGitFavoriteBranches;
 import '../../ide/git/git_repository.dart';
@@ -175,6 +176,7 @@ class SidePanelTabs {
 class AgentSidePanel extends ChangeNotifier {
   AgentSidePanel({Map<String, Object?>? state, this.onSave, this.settings}) {
     IdeDiffOptions.instance.attach(settings);
+    settings?.addListener(_applyLineCountSettings);
     _read(state);
   }
 
@@ -410,6 +412,7 @@ class AgentSidePanel extends ChangeNotifier {
       roots: roots,
       paths: paths ?? p.context,
     );
+    _applyLineCountSettingsTo(made.lineCount);
     if (_folderAsked case final folder? when made.shows(folder)) {
       _folderAsked = null;
       // Made as the page builds: changed after it.
@@ -908,9 +911,22 @@ class AgentSidePanel extends ChangeNotifier {
   /// shown again to be colored at once.
   final IdeCodeHighlights highlights = IdeCodeHighlights();
 
+  void _applyLineCountSettings() {
+    for (final explorer in _explorers.values) {
+      _applyLineCountSettingsTo(explorer.lineCount);
+    }
+  }
+
+  void _applyLineCountSettingsTo(IdeExplorerLineCount lineCount) {
+    final settings = this.settings;
+    if (settings == null) return;
+    lineCount.applyFromSettings((key) => settings[key]);
+  }
+
   @override
   void dispose() {
     _disposed = true;
+    settings?.removeListener(_applyLineCountSettings);
     highlights.dispose();
     focusNode.dispose();
     for (final node in _focusNodes.values) {

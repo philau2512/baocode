@@ -1608,6 +1608,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'changes': '查看了改动',
       'list': '列出了对话',
       'models': '看了可用模型',
+      'merge': '合并了',
       'other': '统筹了',
     });
     return '$_temp0';
@@ -1624,6 +1625,7 @@ class AppLocalizationsZh extends AppLocalizations {
       'changes': '正在查看改动',
       'list': '正在列出对话',
       'models': '正在看可用模型',
+      'merge': '正在合并',
       'other': '正在统筹',
     });
     return '$_temp0';
@@ -1816,6 +1818,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidebarGroupingProject => '项目';
 
   @override
+  String get sidebarFolderTree => '文件夹层级';
+
+  @override
   String get sidebarGroupingDate => '日期';
 
   @override
@@ -1917,7 +1922,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidebarExpandAll => '全部展开';
 
   @override
-  String get sidebarAttentionTitle => '最近关注';
+  String get sidebarAttentionTitle => '优先关注';
 
   @override
   String get sidebarAttentionNeedsYou => '需要关注';
@@ -1942,6 +1947,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sidebarAttentionNewReply => '新回复';
+
+  @override
+  String get sidebarAttentionSearchPlaceholder => '搜索对话…';
+
+  @override
+  String get sidebarAttentionFilterAll => '全部';
+
+  @override
+  String get sidebarAttentionNoMatch => '暂无匹配的对话';
 
   @override
   String get sidebarNoMatchingAgents => '没有匹配的智能体';
@@ -2165,6 +2179,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get iconPickerUploaded => '已上传';
+
+  @override
+  String get iconPickerFoundInProject => '项目里找到的';
 
   @override
   String get iconPickerDeleteFromLibrary => '从图库删除';
@@ -2623,6 +2640,108 @@ class AppLocalizationsZh extends AppLocalizations {
   String get toolAccessedMcpResource => '已访问 MCP 资源';
 
   @override
+  String get toolCheckingSwarmStatus => '正在查看蜂群状态';
+
+  @override
+  String get toolCheckedSwarmStatus => '已查看蜂群状态';
+
+  @override
+  String get toolAddingSwarmWorker => '正在添加蜂群成员';
+
+  @override
+  String get toolAddedSwarmWorker => '已添加蜂群成员';
+
+  @override
+  String get toolRemovingSwarmWorker => '正在移除蜂群成员';
+
+  @override
+  String get toolRemovedSwarmWorker => '已移除蜂群成员';
+
+  @override
+  String get toolSwitchingWorkerModel => '正在切换成员模型';
+
+  @override
+  String get toolSwitchedWorkerModel => '已切换成员模型';
+
+  @override
+  String get toolListingSwarmModels => '正在列出蜂群模型';
+
+  @override
+  String get toolListedSwarmModels => '已列出蜂群模型';
+
+  @override
+  String get toolNamingSwarm => '正在命名蜂群';
+
+  @override
+  String get toolNamedSwarm => '已命名蜂群';
+
+  @override
+  String get toolUpdatingSwarmChannel => '正在更新蜂群频道';
+
+  @override
+  String get toolUpdatedSwarmChannel => '已更新蜂群频道';
+
+  @override
+  String get toolRunningSwarm => '正在执行蜂群操作';
+
+  @override
+  String get toolSwarm => '蜂群';
+
+  @override
+  String get toolReadingSwarmBoard => '正在读取蜂群消息板';
+
+  @override
+  String get toolReadSwarmBoard => '已读取蜂群消息板';
+
+  @override
+  String get toolWaitingSwarmBoard => '正在等待蜂群消息';
+
+  @override
+  String get toolWaitedSwarmBoard => '已等待蜂群消息';
+
+  @override
+  String get toolReadingBoard => '正在读取消息板';
+
+  @override
+  String get toolReadBoard => '已读取消息板';
+
+  @override
+  String get toolCheckingTeamStatus => '正在查看团队状态';
+
+  @override
+  String get toolCheckedTeamStatus => '已查看团队状态';
+
+  @override
+  String get toolNamingBoard => '正在命名协作板';
+
+  @override
+  String get toolNamedBoard => '已命名协作板';
+
+  @override
+  String get toolPausingMember => '正在暂停';
+
+  @override
+  String get toolPausedMember => '已暂停';
+
+  @override
+  String get toolResumingMember => '正在恢复';
+
+  @override
+  String get toolResumedMember => '已恢复';
+
+  @override
+  String get toolStoppingWorker => '正在停止成员';
+
+  @override
+  String get toolStoppedWorker => '已停止成员';
+
+  @override
+  String get toolManagingTeam => '正在管理协作';
+
+  @override
+  String get toolManagedTeam => '已管理协作';
+
+  @override
   String get goalAdopt => '设为目标';
 
   @override
@@ -2702,6 +2821,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chatQuoteAside => '顺带一提';
+
+  @override
+  String get chatOpenLink => '打开';
 
   @override
   String pastedTextGone(String path) {
@@ -2787,6 +2909,16 @@ class AppLocalizationsZh extends AppLocalizations {
       count,
       locale: localeName,
       other: '使用 $count 个工具',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String stepsMessaged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '收发 $count 条信息',
     );
     return '$_temp0';
   }
@@ -2971,6 +3103,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get activityPlanning => '正在规划下一步';
 
   @override
+  String get activityRetrying => '正在重试请求';
+
+  @override
+  String get activityRunningTool => '正在执行工具';
+
+  @override
+  String get activityWaitingSubagent => '正在等待子智能体';
+
+  @override
   String get activityMusings =>
       '冥思苦想\n琢磨一下\n慢慢酝酿\n深思熟虑\n文火慢炖\n修修补补\n融会贯通\n反复掂量\n连点成线\n追一个直觉\n酝酿计划\n孵化方案\n权衡利弊\n理清头绪\n赶着一群 token\n召唤上下文\n请教小黄鸭\n在餐巾纸上打草稿\n眯眼看 diff\n数括号\n和编译器交朋友\n与类型系统谈判\n驯服边界情况\n追踪调用栈\n翻阅文档\n探索代码库\n摇一摇魔法 8 号球\n绑定 Monad\n求问神谕\n打磨计划\n打个腹稿\n掐指一算\n抽丝剥茧\n顺藤摸瓜\n在脑子里跑一遍\n把思路捋直\n拆解问题';
 
@@ -3096,8 +3237,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String stripRunningElapsed(int seconds) {
-    return '运行中 · $seconds秒';
+  String stripRunningElapsed(String elapsed) {
+    return '运行中 · $elapsed';
   }
 
   @override
@@ -3410,6 +3551,28 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String queuedAllHeld(int count) {
+    return '$count 条待定 · 不会自动发送';
+  }
+
+  @override
+  String queuedMixed(int active, int held) {
+    return '$active 条排队中 · $held 条待定';
+  }
+
+  @override
+  String get queuedHeldBadge => '待定';
+
+  @override
+  String get queuedHold => '设为待定（任务结束后不自动发送）';
+
+  @override
+  String get queuedUnhold => '恢复自动发送';
+
+  @override
+  String get queuedSend => '立即发送';
+
+  @override
   String queuedImages(int count) {
     return '$count 张图片';
   }
@@ -3443,6 +3606,33 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get stopConfirmStop => '停止';
+
+  @override
+  String get stopConfirmOrchestratorMessage => '要停止全部编排器吗？';
+
+  @override
+  String stopConfirmOrchestratorDetail(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '当前有 $count 个编排成员仍在运行，停止后可随时继续。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String stopConfirmOrchestratorAndBackgroundDetail(
+    int orchestratorCount,
+    int backgroundCount,
+  ) {
+    return '当前运行中的 $orchestratorCount 个编排成员和 $backgroundCount 个后台任务都会一并停止。';
+  }
+
+  @override
+  String get stopConfirmOrchestratorStop => '全部停止';
+
+  @override
+  String get composerStopOrchestrator => '停止全部编排器';
 
   @override
   String get tabClose => '关闭';
@@ -4071,7 +4261,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeSelectPlaceholder => '选择颜色主题';
 
   @override
-  String get themeObsidianIndigo => '曜石靛光 (Alpha)';
+  String get themeObsidianIndigo => '曜石靛光 (Beta)';
 
   @override
   String get dateNow => '现在';
@@ -4130,6 +4320,38 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get commonRefresh => '刷新';
+
+  @override
+  String get scmRefreshCurrentRepository => '刷新当前仓库状态';
+
+  @override
+  String get scmRescanProjectRepositories => '重新扫描项目仓库';
+
+  @override
+  String get scmRescanningProjectRepositories => '正在扫描项目仓库…';
+
+  @override
+  String get scmRescanProjectRepositoriesTooltip =>
+      '重新查找当前项目目录中的 Git 仓库，更新仓库列表。';
+
+  @override
+  String scmRescanRepositoriesFound(int count) {
+    return '发现 $count 个新仓库。';
+  }
+
+  @override
+  String get scmRescanRepositoriesUpToDate => '仓库列表已是最新。';
+
+  @override
+  String get scmRescanRepositoriesUpdated => '仓库列表已更新。';
+
+  @override
+  String get scmRescanRepositoriesNone => '未发现 Git 仓库。';
+
+  @override
+  String scmRescanRepositoriesFailed(String error) {
+    return '无法重新扫描项目仓库：$error';
+  }
 
   @override
   String get commonMoreActions => '更多操作...';
@@ -5379,13 +5601,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String workspaceCovered(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '下面还有 $count 个会话',
-    );
-    return '$_temp0';
+  String workspacePaneConversations(int count) {
+    return '此窗格共 $count 个会话';
   }
 
   @override
@@ -7928,6 +8145,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get minimapSideRight => '右侧';
 
   @override
+  String get minimapMarkMessage => '标记待审查';
+
+  @override
+  String get minimapUnmarkMessage => '取消标记';
+
+  @override
+  String get appearanceSettingsMarkedMessageHue => '标记消息颜色';
+
+  @override
+  String get appearanceSettingsMarkedMessageHueDescription =>
+      '缩略图上被标记为待审查的消息所用的颜色，由主题强调色的色相旋转得到：默认分裂互补（150°），也可选互补（180°）、三元色（120°）、四分色（90°）。';
+
+  @override
+  String appearanceSettingsMarkedMessageHueLabel(String hue) {
+    return '标记消息颜色：$hue';
+  }
+
+  @override
+  String get markedMessageHueSplit => '分裂互补（150°）';
+
+  @override
+  String get markedMessageHueComplementary => '互补（180°）';
+
+  @override
+  String get markedMessageHueTriadic => '三元色（120°）';
+
+  @override
+  String get markedMessageHueTetradic => '四分色（90°）';
+
+  @override
   String get appearanceSettingsCodeFont => '代码字体';
 
   @override
@@ -7969,7 +8216,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appearanceSettingsWordWrapDescription =>
-      '长行在编辑器宽度处折行，所有编辑器共用。编辑器右键菜单和命令面板（切换自动换行）也能切换。超过 5000 行的文件不折行。';
+      '长行在编辑器宽度处折行，所有编辑器共用。编辑器右键菜单和命令面板（切换自动换行）也能切换。';
 
   @override
   String get appearanceSettingsCodeMinimap => '代码缩略图';
@@ -10730,6 +10977,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sshSettingsDisconnectDetail => '这台主机上正在运行的对话和终端会结束。';
 
   @override
+  String get sshCliAutoChannel => '自动更新渠道';
+
+  @override
+  String get sshCliUpdates => 'CLI 更新';
+
+  @override
+  String get sshCliOnlyStable => '仅跟随稳定版';
+
+  @override
+  String get sshCliAlwaysLatest => '始终跟随最新版';
+
+  @override
+  String get sshCliCurrent => '已是最新版本';
+
+  @override
   String sshSettingsCore(String core) {
     return '内核：$core';
   }
@@ -12797,7 +13059,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sidePanelUsage => '用量';
 
   @override
-  String get ustatKeywords => '用量 统计 调用 token 缓存 看板 上游 模型';
+  String get ustatKeywords => '用量 统计 调用 token 缓存 看板 上游 模型 原始内容';
 
   @override
   String get ustatAll => '全部';
@@ -13268,6 +13530,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get autoResetCreditsToggle => '自动使用重置卡';
 
   @override
+  String get modelsUseCreditsAfterFiveHours => '五小时额度用尽后使用额外点数';
+
+  @override
+  String get modelsUseCreditsAfterFiveHoursDescription =>
+      '五小时窗口已满但账号仍有额外点数且服务端允许请求时，本地继续选用该账号；仍遵守服务端拒绝和 429 冷却。';
+
+  @override
   String modelsResetCredits(int count) {
     return '可重置 $count 次';
   }
@@ -13490,20 +13759,20 @@ class AppLocalizationsZh extends AppLocalizations {
       '把 Claude Code 在对话之外发的请求（建议下一条提示、起标题、总结网页等）也算进图表和合计。不显示时照样记录。';
 
   @override
-  String get ustatTrace => '调试抓包';
+  String get ustatTrace => '原始内容';
 
   @override
   String get ustatTraceDescription =>
-      '同时完整保存每次发往自定义上游的请求：Claude Code 发来的原文、发给上游的请求、上游的原始返回、返回给 Claude Code 的内容；Claude Code 自带模型只能保存它的返回。密钥会打码。占用空间很大，用完请关闭。';
+      '保存每次请求的原始内容：发往自定义上游时包含请求原文、发给上游的内容、上游返回与最终返回；Claude Code 自带模型仅保存它的返回。密钥会打码，占用空间较大，可在下方清理或按需关闭。';
 
   @override
-  String get ustatTraceTitle => '原始报文';
+  String get ustatTraceTitle => '原始内容';
 
   @override
   String get ustatTraceLoading => '读取中…';
 
   @override
-  String get ustatTraceGone => '原始报文已被清理。';
+  String get ustatTraceGone => '原始内容已被清理。';
 
   @override
   String get ustatTraceNone => '这一段没有内容（请求在此之前已结束）。';
@@ -13560,14 +13829,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String ustatSpaceTraces(String size, int count) {
-    return '；其中调试报文 $size（$count 条）';
+    return '；其中原始内容 $size（$count 条）';
   }
 
   @override
-  String get ustatClearTraces => '仅清理调试报文';
+  String get ustatClearTraces => '仅清理原始内容';
 
   @override
-  String get ustatClearTracesDetail => '调用记录保留，只删除本机保存的原始请求与返回。';
+  String get ustatClearTracesDetail => '调用记录保留，只删除本机保存的原始内容。';
 
   @override
   String get ustatColumnTotal => '合计';
@@ -14880,6 +15149,32 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pluginsCapQuota => '配额';
 
   @override
+  String get pluginsCapAccounts => '多账号';
+
+  @override
+  String get pluginsAccountUse => '使用';
+
+  @override
+  String get pluginsAccountActive => '当前';
+
+  @override
+  String get pluginsAccountRenameTitle => '重命名账号';
+
+  @override
+  String get pluginsAccountRenamePlaceholder => '账号备注名';
+
+  @override
+  String get pluginsAccountMoveUp => '上移';
+
+  @override
+  String get pluginsAccountMoveDown => '下移';
+
+  @override
+  String pluginsAccountRemoveConfirm(String label) {
+    return '确定移除账号「$label」吗？BaoCode 中保存的该账号凭据将被删除。';
+  }
+
+  @override
   String get pluginsCapAuxiliary => '辅助提示';
 
   @override
@@ -15085,5 +15380,150 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String stashListHint(String modifier) {
     return '$modifier 点击多选 · 点击左侧图标快速完成 · 拖拽条目到输入框可引用';
+  }
+
+  @override
+  String get orchestratorSavedModesHeading => '已保存的编排模式';
+
+  @override
+  String orchestratorSavedModesCount(int count) {
+    return '$count 个';
+  }
+
+  @override
+  String get orchestratorEditModeAction => '编辑';
+
+  @override
+  String get orchestratorEditModeTooltip => '在对话中调整此编排模式';
+
+  @override
+  String get orchestratorDeleteModeTooltip => '删除此编排模式';
+
+  @override
+  String orchestratorDeleteModeConfirm(String name) {
+    return '删除编排模式「$name」？';
+  }
+
+  @override
+  String get orchestratorDeleteModeDetail => '删除后无法撤销，不会影响已有对话记录。';
+
+  @override
+  String get orchestratorCreateModeAction => '新建编排模式…';
+
+  @override
+  String get orchestratorDesigningMode => '设计编排模式';
+
+  @override
+  String get orchestratorDesignPlaceholderEmpty =>
+      '描述你想要的协作分工，或让 AI 结合当前项目给出方案…';
+
+  @override
+  String get orchestratorDesignPlaceholderRefine => '继续告诉 AI 怎么调整角色、模型或规则…';
+
+  @override
+  String get orchestratorWarRoomPlaceholder => '直接发消息给指挥官，或使用 @角色 向团队成员插话…';
+
+  @override
+  String get orchestratorTeamMembersLabel => '当前群成员：';
+
+  @override
+  String get orchestratorTeamBarHint => '点成员即可 @ 发言';
+
+  @override
+  String get orchestratorChimeInLabel => '插话给：';
+
+  @override
+  String get orchestratorCoordinatorName => '指挥官';
+
+  @override
+  String get orchestratorFallbackActive => '已替补接力';
+
+  @override
+  String get orchestratorExitDesignAction => '退出设计';
+
+  @override
+  String swarmStallUnanswered(String members, int seq) {
+    return '蜂群停滞：$members 未响应 #$seq，全员互等中';
+  }
+
+  @override
+  String swarmStallUnread(int count) {
+    return '蜂群停滞：协调者有 $count 条未读消息，全员已休眠';
+  }
+
+  @override
+  String swarmStallReported(int seq) {
+    return '蜂群停滞：监控在 #$seq 报告停滞，等待推进';
+  }
+
+  @override
+  String swarmStallMemberQuota(String member) {
+    return '蜂群停滞：@$member 额度耗尽，需切换模型';
+  }
+
+  @override
+  String swarmStallMemberFailed(String member) {
+    return '蜂群停滞：@$member 执行出错，全员已停';
+  }
+
+  @override
+  String get swarmStallResume => '唤醒继续';
+
+  @override
+  String get swarmStallDismiss => '忽略';
+
+  @override
+  String get modelsDisplayNames => '模型显示名';
+
+  @override
+  String get modelsDisplayNamesDescription => '桌面端和手机端统一的模型显示名；留空时按默认规则自动精简。';
+
+  @override
+  String get modelsDisplayNamesEdit => '编辑';
+
+  @override
+  String modelsDisplayNamesCount(int count) {
+    return '已自定义 $count 项';
+  }
+
+  @override
+  String get modelsDisplayNamesSearch => '筛选模型…';
+
+  @override
+  String get modelsDisplayNamesCustomHeading => '自定义规则';
+
+  @override
+  String get modelsDisplayNamesAddRule => '添加规则';
+
+  @override
+  String get modelsDisplayNamesKeyPlaceholder => '模型 ID 或原名';
+
+  @override
+  String get modelsDisplayNamesValuePlaceholder => '显示名';
+
+  @override
+  String get modelsDisplayNamesResetAll => '全部重置';
+
+  @override
+  String get modelsDisplayNamesEmpty => '尚未发现模型，可在下方按模型 ID 或原名添加显示名规则。';
+
+  @override
+  String turnUsageBreakdownCost(String coordinator, String worker) {
+    return '主控 $coordinator · Worker $worker';
+  }
+
+  @override
+  String turnUsageBreakdownTokens(String coordinator, String worker) {
+    return '主控 $coordinator · Worker $worker';
+  }
+
+  @override
+  String turnUsageUnpriced(int count) {
+    return '$count 次未定价';
+  }
+
+  @override
+  String turnUsageUnclassified(String tokens) {
+    return '未分类 $tokens';
   }
 }

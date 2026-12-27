@@ -4,6 +4,7 @@ import '../../base/step_clock.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/theme_surface_style.dart';
 import '../../theme/workbench_theme.dart' show themeColors;
+import 'fade_curve.dart';
 
 /// Muted label with a highlight sweeping across it, e.g. "Generating…".
 class ShimmerText extends StatefulWidget {
@@ -55,47 +56,41 @@ class _ShimmerTextState extends State<ShimmerText> {
 
   @override
   Widget build(BuildContext context) {
+    final style = ThemeSurfaceStyle.current;
+    final sweep = style != null ? const Duration(milliseconds: 2400) : _sweep;
+    final base = AppColors.textMuted;
+    final shimmer = themeColors['chat.thinkingShimmer'];
     // As wide as the text: what follows it (e.g. a chevron) stays beside it.
-    return RepaintBoundary(
-      child: Padding(
-        padding: widget.padding,
-        child: AnimatedBuilder(
-          animation: _clock,
-          builder: (context, child) {
-            final style = ThemeSurfaceStyle.current;
-            final sweep = style != null
-                ? const Duration(milliseconds: 2400)
-                : _sweep;
-            // Still, the highlight is off the text: where motion is turned
-            // down, just the muted label.
-            final t = _still
-                ? -1.0
-                : _clock.time.inMicroseconds %
-                          sweep.inMicroseconds /
-                          sweep.inMicroseconds *
-                          3 -
-                      1;
-            // As upstream's: the description's color, `chat.thinkingShimmer`
-            // sweeping across; optical dark sweeps a wide indigo-to-white crest.
-            final base = AppColors.textMuted;
-            final shimmer = themeColors['chat.thinkingShimmer'];
-            return ShaderMask(
-              blendMode: BlendMode.srcIn,
-              shaderCallback: (bounds) =>
-                  (style != null
-                          ? style.shimmerGradient(
-                              _clock.time,
-                              base: base,
-                              still: _still,
-                            )
-                          : LinearGradient(
-                              colors: [base, shimmer, base],
-                              stops: [t - 0.3, t, t + 0.3],
-                            ))
-                      .createShader(bounds),
-              child: child,
-            );
-          },
+    return Padding(
+      padding: widget.padding,
+      child: OpticalShimmerMask(
+        repaint: _still ? null : _clock,
+        blendMode: BlendMode.srcIn,
+        shaderBuilder: (bounds) {
+          // Still, the highlight is off the text: where motion is turned
+          // down, just the muted label.
+          final t = _still
+              ? -1.0
+              : _clock.time.inMicroseconds %
+                        sweep.inMicroseconds /
+                        sweep.inMicroseconds *
+                        3 -
+                    1;
+          // As upstream's: the description's color, `chat.thinkingShimmer`
+          // sweeping across; optical dark sweeps a wide indigo-to-white crest.
+          return (style != null
+                  ? style.shimmerGradient(
+                      _clock.time,
+                      base: base,
+                      still: _still,
+                    )
+                  : LinearGradient(
+                      colors: [base, shimmer, base],
+                      stops: [t - 0.3, t, t + 0.3],
+                    ))
+              .createShader(bounds);
+        },
+        child: RepaintBoundary(
           child: Text(
             widget.ellipsis ? '${widget.text}…' : widget.text,
             // Opaque, for the mask: the shader gives the color.

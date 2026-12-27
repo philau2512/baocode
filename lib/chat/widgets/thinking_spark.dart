@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -63,6 +64,10 @@ class _DotMatrixSparkPainter extends CustomPainter {
 
   final ThemeSurfaceStyle style;
 
+  static final _haloPaint = Paint();
+  static final _dotPaint = Paint()..style = PaintingStyle.fill;
+  static const _stillAlpha = [1.0, 0.78, 0.45];
+
   @override
   void paint(Canvas canvas, Size size) {
     final side = size.shortestSide;
@@ -70,37 +75,34 @@ class _DotMatrixSparkPainter extends CustomPainter {
     final dot = cell * 0.66;
     final pad = (cell - dot) / 2.0;
     final center = Offset(size.width / 2, size.height / 2);
+    final haloRadius = side * 0.46;
 
     // Subtle soft radial halo behind the center core (same-hue transparent stop).
-    canvas.drawCircle(
-      center,
-      side * 0.46,
-      Paint()
-        ..shader = RadialGradient(
-          colors: [
-            style.sparkOuterColor.withValues(alpha: 0.28),
-            style.sparkOuterColor.withValues(alpha: 0.0),
-          ],
-        ).createShader(Rect.fromCircle(center: center, radius: side * 0.46)),
-    );
+    final haloShader = ui.Gradient.radial(center, haloRadius, [
+      style.sparkOuterColor.withValues(alpha: 0.28),
+      style.sparkOuterColor.withValues(alpha: 0.0),
+    ]);
+    _haloPaint.shader = haloShader;
+    try {
+      canvas.drawCircle(center, haloRadius, _haloPaint);
+    } finally {
+      _haloPaint.shader = null;
+      haloShader.dispose();
+    }
 
-    final paint = Paint()..style = PaintingStyle.fill;
-    final colors = [
-      style.sparkCoreColor,
-      style.sparkMidColor,
-      style.sparkOuterColor,
-    ];
-    const stillAlpha = [1.0, 0.78, 0.45];
+    final radius = Radius.circular(dot * 0.28);
     for (var r = 0; r < 5; r++) {
       for (var c = 0; c < 5; c++) {
         final dist = (r - 2).abs() + (c - 2).abs();
         if (dist > 2) continue;
-        paint.color = colors[dist].withValues(alpha: stillAlpha[dist]);
+        final baseColor = switch (dist) {
+          0 => style.sparkCoreColor,
+          1 => style.sparkMidColor,
+          _ => style.sparkOuterColor,
+        };
+        _dotPaint.color = baseColor.withValues(alpha: _stillAlpha[dist]);
         final rect = Rect.fromLTWH(c * cell + pad, r * cell + pad, dot, dot);
-        canvas.drawRRect(
-          RRect.fromRectAndRadius(rect, Radius.circular(dot * 0.28)),
-          paint,
-        );
+        canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), _dotPaint);
       }
     }
   }

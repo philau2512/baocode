@@ -59,6 +59,7 @@ class PluginKernel
   final String instanceId;
 
   final Map<String, String> _pendingSettings = {};
+  final Map<String, ({String id, String? model})> _pendingSelects = {};
   final Set<String> _sentTurnIds = {};
   final Set<String> _activeTurnIds = {};
   final Completer<void> _stopped = Completer<void>();
@@ -108,6 +109,8 @@ class PluginKernel
   bool _created = false;
   bool _disposed = false;
   Future<bool>? _creating;
+  Future<void>? _releasing;
+  bool _wasCreated = false;
 
   List<KernelCommand> _commands = const [];
   int _contextWindow = 0;
@@ -156,6 +159,7 @@ class PluginKernel
     kind: 'fast',
     currentModel: () => _model.selected,
     initialSelected: context.settings['fast'],
+    initialToggle: true,
     onSelect: _selectForModel,
   );
 
@@ -277,15 +281,20 @@ class PluginKernel
 
   @override
   void release() {
-    if (_disposed) return;
+    if (_disposed || _releasing != null) return;
     final wasCreated = _created;
     _created = false;
     if (wasCreated && process.isRunning) {
-      unawaited(
-        _fireAndIgnore(
-          process.request('session/release', {'instanceId': instanceId}),
-        ).whenComplete(() => process.detachSession(instanceId)),
-      );
+      // Re-creating the same instance before detach would remove its new hooks.
+      _releasing =
+          _fireAndIgnore(
+            process.request('session/release', {
+              'instanceId': instanceId,
+            }, const Duration(seconds: 5)),
+          ).whenComplete(() {
+            process.detachSession(instanceId);
+            _releasing = null;
+          });
     } else {
       process.detachSession(instanceId);
     }
@@ -343,11 +352,26 @@ class PluginKernel
   @override
   ModelSetting get contextSize => _contextSize;
 
+  /// All context-size options reported by this plugin, keyed by model id or
+  /// `'*'` for the default list shared across models.
+  Map<String, List<KernelOption>> get contextOptionsByModel =>
+      _contextSize.allOptionsByModel;
+
   @override
   ModelSetting get fast => _fast;
 
+  /// All fast-mode options reported by this plugin, keyed by model id or `'*'`
+  /// for the default list shared across models (explicit empty lists are kept
+  /// so individual models can opt out of `'*'`).
+  Map<String, List<KernelOption>> get fastOptionsByModel =>
+      _fast.allOptionsByModelIncludingEmpty;
+
+  /// Sets [model]'s fast-mode value directly (idempotent; does not toggle).
+  void setFast(String model, String id) => _fast.selectValue(model, id);
+
   void _select(String kind, String id) {
     _pendingSettings[kind] = id;
+    _pendingSelects[kind] = (id: id, model: null);
     emitInfoChanged();
     if (_disposed || !_created) return;
     unawaited(
@@ -363,6 +387,7 @@ class PluginKernel
 
   void _selectForModel(String kind, String modelId, String id) {
     _pendingSettings[kind] = id;
+    _pendingSelects[kind] = (id: id, model: modelId);
     emitInfoChanged();
     if (_disposed || !_created) return;
     unawaited(
@@ -464,6 +489,9 @@ class PluginKernel
       ),
     );
   }
+
+  @override
+  bool get interruptStopsBackgroundTasks => true;
 
   @override
   Future<bool> cancelQueued(String turnId) async {
@@ -765,6 +793,9 @@ class PluginKernel
 
   Future<bool> _ensureCreated() {
     if (_disposed) return Future.value(false);
+    if (_releasing case final pending?) {
+      return pending.then((_) => _ensureCreated());
+    }
     if (_created && process.isRunning) return Future.value(true);
     return _creating ??= _create().whenComplete(() {
       _creating = null;
@@ -802,6 +833,7 @@ class PluginKernel
                 if (handler == null || _disposed) {
                   return Future.value((
                     chain: const <Map<String, Object?>>[],
+                    extras: const <Map<String, Object?>>[],
                     file: null,
                     sessionId: null,
                     leaf: null,
@@ -812,7 +844,6 @@ class PluginKernel
       ),
     );
     try {
-      final settings = {...context.settings, ..._pendingSettings};
       final workspace = context.workspace?.call();
       final mcpServers = mcpServersProvider == null
           ? const <Map<String, Object?>>[]
@@ -823,12 +854,33 @@ class PluginKernel
         process.detachSession(instanceId);
         return false;
       }
+      final settings = {...context.settings, ..._pendingSettings};
+      final sentSelects = Map<String, ({String id, String? model})>.of(
+        _pendingSelects,
+      );
+      final restore =
+          _wasCreated &&
+          _capabilities.contains(KernelCapability.loadHistory) &&
+          launchOptions?['persist'] != false;
+      final resume = restore
+          ? _sessionId == null
+                ? null
+                : SessionRecord(
+                    id: _sessionId!,
+                    title: '',
+                    updatedAt: DateTime.now(),
+                    cwd: context.cwd ?? context.resume?.cwd ?? '',
+                  )
+          : context.resume;
       final result = await process.request('session/create', {
         'instanceId': instanceId,
         'cwd': ?context.cwd,
-        if (context.resume case final resume?)
+        if (resume != null)
           'resume': PluginEventCodec.encodeSessionRecord(resume),
-        'settings': settings,
+        'settings': {
+          ...settings,
+          if (restore && resume != null) 'historyAlreadyShown': 'true',
+        },
         if (workspace != null)
           'workspace': PluginEventCodec.encodeWorkspace(workspace),
         if (mcpServers.isNotEmpty) 'mcpServers': mcpServers,
@@ -853,14 +905,35 @@ class PluginKernel
         return false;
       }
       _created = true;
+      _wasCreated = true;
+      var sessionIdChanged = false;
       if (result is Map) {
-        if (result['sessionId'] case final String id when id.isNotEmpty) {
+        if (result['sessionId'] case final String id
+            when id.isNotEmpty && id != _sessionId) {
           _sessionId = id;
+          sessionIdChanged = true;
         }
         _applyStateRaw(result['state'] ?? result);
       }
+      // Replay any selections that arrived while session/create was in flight.
+      for (final MapEntry(key: kind, value: pending)
+          in _pendingSelects.entries) {
+        if (sentSelects[kind] == pending) continue;
+        unawaited(
+          _fireAndIgnore(
+            process.request('session/select', {
+              'instanceId': instanceId,
+              'kind': kind,
+              'id': pending.id,
+              'model': ?pending.model,
+            }),
+          ),
+        );
+      }
       if (_health.status == KernelHealthStatus.starting) {
         _health = KernelHealth.ready;
+        emitInfoChanged();
+      } else if (sessionIdChanged) {
         emitInfoChanged();
       }
       return true;
@@ -885,7 +958,9 @@ class PluginKernel
     }
     final event = PluginEventCodec.decodeEvent(raw, nextSeq);
     if (event == null) return;
-    if (event is TurnEnded) {
+    if (event is ItemRemoved) {
+      _activeTurnIds.remove(event.id);
+    } else if (event is TurnEnded) {
       _activeTurnIds.remove(event.turnId);
     } else if (event is TurnStarted) {
       _activeTurnIds.add(event.turnId);
@@ -1032,7 +1107,9 @@ class _PluginModelSetting implements ModelSetting {
     required this._currentModel,
     required this._onSelect,
     String? initialSelected,
-  }) : _selected = initialSelected;
+    bool initialToggle = false,
+  }) : _selected = initialSelected,
+       _toggle = initialToggle;
 
   final String kind;
   final String? Function() _currentModel;
@@ -1042,7 +1119,7 @@ class _PluginModelSetting implements ModelSetting {
   Map<String, List<KernelOption>> _optionsByModel = const {};
   final Map<String, String> _selectedByModel = {};
   String? _selected;
-  bool _toggle = false;
+  bool _toggle;
 
   bool apply(PluginModelSettingPatch? patch) {
     if (patch == null) return false;
@@ -1088,6 +1165,12 @@ class _PluginModelSetting implements ModelSetting {
       if (value.isNotEmpty) key: List.unmodifiable(value),
   };
 
+  Map<String, List<KernelOption>> get allOptionsByModelIncludingEmpty => {
+    if (_options.isNotEmpty) '*': List.unmodifiable(_options),
+    for (final MapEntry(:key, :value) in _optionsByModel.entries)
+      key: List.unmodifiable(value),
+  };
+
   @override
   List<KernelOption> optionsFor(String model) =>
       _optionsByModel[model] ?? _options;
@@ -1098,11 +1181,23 @@ class _PluginModelSetting implements ModelSetting {
   @override
   String? selectedFor(String model) {
     if (model == _currentModel()) return _selected;
-    return _selectedByModel[model] ?? optionsFor(model).firstOrNull?.id;
+    if (_selectedByModel.containsKey(model)) return _selectedByModel[model];
+    if (_toggle) return null;
+    return optionsFor(model).firstOrNull?.id;
   }
 
   @override
   void select(String model, String id) {
+    var next = id;
+    if (_toggle &&
+        optionsFor(model).any((o) => o.id == id) &&
+        selectedFor(model) == id) {
+      next = 'standard';
+    }
+    selectValue(model, next);
+  }
+
+  void selectValue(String model, String id) {
     _selectedByModel[model] = id;
     if (model == _currentModel() || _currentModel() == null) {
       _selected = id;

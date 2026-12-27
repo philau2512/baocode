@@ -37,6 +37,8 @@ import '../sidebar/sidebar.dart' show SidebarIconButton;
 import '../sidebar/sidebar_menu.dart';
 import '../theme/app_theme.dart';
 import '../theme/codicons.dart';
+import '../theme/theme_optical_widgets.dart';
+import '../theme/theme_surface_style.dart';
 import '../theme/workbench_theme.dart' show themeColors;
 import '../workspace/editor_launcher.dart';
 import '../workspace/islands.dart';
@@ -1474,7 +1476,10 @@ class _CustomizationDetailState extends State<_CustomizationDetail> {
       decoration: BoxDecoration(
         color: AppColors.code,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: SettingsColors.divider),
+        border: ThemeSurfaceStyle.subtleOutlineBorder(
+          context,
+          fallback: SettingsColors.divider,
+        ),
       ),
       child: editor,
     );
@@ -1713,7 +1718,10 @@ class _CustomizationDetailState extends State<_CustomizationDetail> {
                     decoration: BoxDecoration(
                       color: AppColors.code,
                       borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: SettingsColors.divider),
+                      border: ThemeSurfaceStyle.subtleOutlineBorder(
+                        context,
+                        fallback: SettingsColors.divider,
+                      ),
                     ),
                     child: SingleChildScrollView(
                       reverse: true,
@@ -1782,7 +1790,10 @@ class _CustomizationDetailState extends State<_CustomizationDetail> {
                         decoration: BoxDecoration(
                           color: AppColors.code,
                           borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: SettingsColors.divider),
+                          border: ThemeSurfaceStyle.subtleOutlineBorder(
+                            context,
+                            fallback: SettingsColors.divider,
+                          ),
                         ),
                         child: SelectableText(
                           configText,
@@ -1963,6 +1974,7 @@ class _NameDialog extends StatefulWidget {
 
 class _NameDialogState extends State<_NameDialog> {
   final TextEditingController _name = TextEditingController();
+  final FocusNode _focus = FocusNode();
   late CustomizationScope _scope = widget.initialScope;
 
   @override
@@ -1973,6 +1985,7 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   void dispose() {
+    _focus.dispose();
     _name.dispose();
     super.dispose();
   }
@@ -2023,43 +2036,63 @@ class _NameDialogState extends State<_NameDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _name,
-            autofocus: true,
-            autocorrect: false,
-            onSubmitted: (_) => _submit(),
-            style: TextStyle(color: colors['input.foreground'], fontSize: 13),
-            cursorColor: AppColors.text,
-            decoration: InputDecoration(
-              isDense: true,
-              hintText: l10n.customizeNameHint,
-              hintStyle: TextStyle(
-                color: colors['input.placeholderForeground'],
-                fontSize: 13,
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 9,
-              ),
-              filled: true,
-              fillColor: colors['input.background'],
-              enabledBorder: OutlineInputBorder(
+          ListenableBuilder(
+            listenable: _focus,
+            builder: (context, _) {
+              final optical = ThemeSurfaceStyle.current != null;
+              return OpticalInputSurface.wrap(
+                focused: _focus.hasFocus,
+                hasError: problem != null,
                 borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide(
-                  color: problem == null
-                      ? AppColors.borderStrong
-                      : colors['inputValidation.errorBorder'],
+                child: TextField(
+                  controller: _name,
+                  focusNode: _focus,
+                  autofocus: true,
+                  autocorrect: false,
+                  onSubmitted: (_) => _submit(),
+                  style: TextStyle(
+                    color: colors['input.foreground'],
+                    fontSize: 13,
+                  ),
+                  cursorColor: AppColors.text,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: l10n.customizeNameHint,
+                    hintStyle: TextStyle(
+                      color: colors['input.placeholderForeground'],
+                      fontSize: 13,
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 9,
+                    ),
+                    filled: !optical,
+                    fillColor: optical ? null : colors['input.background'],
+                    border: optical ? InputBorder.none : null,
+                    enabledBorder: optical
+                        ? InputBorder.none
+                        : OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            borderSide: BorderSide(
+                              color: problem == null
+                                  ? AppColors.borderStrong
+                                  : colors['inputValidation.errorBorder'],
+                            ),
+                          ),
+                    focusedBorder: optical
+                        ? InputBorder.none
+                        : OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(6),
+                            borderSide: BorderSide(
+                              color: problem == null
+                                  ? colors['focusBorder']
+                                  : colors['inputValidation.errorBorder'],
+                            ),
+                          ),
+                  ),
                 ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide(
-                  color: problem == null
-                      ? colors['focusBorder']
-                      : colors['inputValidation.errorBorder'],
-                ),
-              ),
-            ),
+              );
+            },
           ),
           if (problem != null || note != null)
             Padding(

@@ -20,11 +20,14 @@ import 'package:flutter/services.dart';
 
 import '../monaco/flutter/document_snapshot.dart';
 import '../monaco/flutter/language_assets.dart';
+import '../monaco/flutter/language_configuration_assets.dart';
 import '../monaco/flutter/language_overrides.dart';
 import '../monaco/vs/base/common/color.dart' as vs;
 import '../monaco/vs/editor/common/core/misc/eol_counter.dart';
 import '../monaco/vs/editor/common/encoded_token_attributes.dart'
-    show MetadataConsts, TokenMetadata;
+    show LanguageId, MetadataConsts, TokenMetadata;
+import '../monaco/vs/editor/common/languages/language_configuration_registry.dart'
+    show CommentsConfiguration;
 import '../monaco/vs/editor/common/services/languages_registry.dart';
 import '../monaco/vs/editor/common/tokens/contiguous_tokens_store.dart';
 import '../monaco/vs/editor/common/tokens/line_tokens.dart';
@@ -182,7 +185,7 @@ Future<Uint8List> _readAsset(AssetBundle bundle, String path) async {
 /// once per asset bundle.
 class _Resources {
   _Resources(
-    this.registry,
+    this.languages,
     this.bundledLanguages,
     this.bundledGrammars,
     this._maxTokenizationLineLength,
@@ -198,10 +201,10 @@ class _Resources {
       _loaded[bundle] ??= await _load(bundle);
 
   static Future<_Resources> _load(AssetBundle bundle) async {
-    Future<String> read(String path) async =>
-        decodeTextMateResource(await _readAsset(bundle, path));
-    final manifest = await TextMateManifest.load(read);
-    final languages = [
+    final languages = await TextMateLanguageResources.load(bundle);
+    final manifest = languages.manifest;
+    final registry = languages.registry;
+    final bundledLanguages = [
       // Without an extension: plaintext, which `ModesRegistry` registers.
       for (final language in manifest.languages)
         if (language.extension != null)
@@ -214,9 +217,9 @@ class _Resources {
             // `aliases: []` hides a language's name; absent does not.
             aliases: language.hasAliases ? language.aliases : null,
             mimetypes: language.mimetypes,
+            configuration: language.configuration,
           ),
     ];
-    final registry = LanguagesRegistry()..setDynamicLanguages(languages);
     final grammars = [
       for (final grammar in manifest.grammars)
         ?validateGrammarDefinition(
@@ -227,14 +230,15 @@ class _Resources {
         ),
     ];
     return _Resources(
-      registry,
       languages,
+      bundledLanguages,
       grammars,
       manifest.maxTokenizationLineLengthOf,
     );
   }
 
-  final LanguagesRegistry registry;
+  final TextMateLanguageResources languages;
+  LanguagesRegistry get registry => languages.registry;
 
   /// VS Code's bundled `contributes.languages`, as [registry] was set.
   final List<ILanguageExtensionPoint> bundledLanguages;
@@ -684,10 +688,34 @@ class TextMateSyntax {
         runtime.resources.registry
             .guessLanguageIdByFilepathOrFirstLine(Uri.file(path), firstLine)
             .firstOrNull;
-    return languageId != null &&
-            runtime.resources.grammarLanguages.contains(languageId)
-        ? languageId
-        : null;
+    if (languageId == null ||
+        !runtime.resources.grammarLanguages.contains(languageId)) {
+      return null;
+    }
+    await _preloadComments(runtime, languageId);
+    return languageId;
+  }
+
+  Future<void> _preloadComments(_Runtime runtime, String languageId) {
+    final ids = <String>{languageId};
+    final grammar = runtime.resources.languages.manifest.grammarForLanguage(
+      languageId,
+    );
+    if (grammar?.embeddedLanguages case final embedded?) {
+      ids.addAll(embedded.values);
+    }
+    for (final contributed in _contributedGrammars) {
+      if (contributed.language == languageId) {
+        for (final encoded in contributed.embeddedLanguages.values) {
+          ids.add(
+            runtime.resources.registry.languageIdCodec.decodeLanguageId(
+              encoded,
+            ),
+          );
+        }
+      }
+    }
+    return runtime.resources.languages.preloadComments(ids);
   }
 
   /// How token metadata numbers languages (`LanguageIdCodec`), once
@@ -701,6 +729,7 @@ class TextMateSyntax {
   TextMateDocument? open(String languageId, DocumentSnapshot snapshot) {
     final runtime = _started;
     if (runtime == null || _disposed) return null;
+    unawaited(_preloadComments(runtime, languageId));
     final document = TextMateDocument._(
       this,
       runtime,
@@ -711,11 +740,42 @@ class TextMateSyntax {
     return document;
   }
 
+  static final _phpOpenTag = RegExp(r'<\?(?:php\b|=)', caseSensitive: false);
+  static final _shortPhpOpenTag = RegExp(
+    r'^\s*<\?(?!xml\b)',
+    caseSensitive: false,
+  );
+  static final _htmlStart = RegExp(
+    r'^\s*<(?:!doctype\b|[a-z][a-z0-9-]*[\s>/])',
+    caseSensitive: false,
+  );
+
+  /// TextMate scope override for standalone code blocks whose language maps
+  /// to an HTML-wrapper grammar by default: VS Code's `php` language maps to
+  /// `text.html.php` (which ignores code outside `<?php` / `<?=` / `<?`), so
+  /// bare PHP snippets without a PHP open tag (and not starting with HTML)
+  /// use `source.php` directly.
+  static String? _colorizeScopeFor(String languageId, String code) =>
+      languageId == 'php' &&
+          !_phpOpenTag.hasMatch(code) &&
+          !_shortPhpOpenTag.hasMatch(code) &&
+          !_htmlStart.hasMatch(code)
+      ? 'source.php'
+      : null;
+
   /// [code] in the language named [language] (an id or alias,
   /// `getLanguageIdByLanguageName`), styled a line at a time, as
   /// `tokenizeToString` colors code blocks in hovers; null when TextMate is
   /// unavailable or has no grammar by that name.
-  Future<List<List<TextSpan>>?> colorize(String language, String code) async {
+  ///
+  /// When [snippet] is true (standalone fenced code blocks, not file path
+  /// excerpts), bare PHP code without a PHP open tag is highlighted with
+  /// `source.php` instead of `text.html.php`.
+  Future<List<List<TextSpan>>?> colorize(
+    String language,
+    String code, {
+    bool snippet = false,
+  }) async {
     final runtime = await _ready();
     if (runtime == null) return null;
     final registry = runtime.resources.registry;
@@ -729,7 +789,12 @@ class TextMateSyntax {
       for (var i = 0; i < document.lineCount; i++)
         code.substring(document.lineStarts[i], document.contentEnds[i]),
     ];
-    final tokens = await _tokenizeFromStart(runtime, languageId, lines);
+    final tokens = await _tokenizeFromStart(
+      runtime,
+      languageId,
+      lines,
+      scopeName: snippet ? _colorizeScopeFor(languageId, code) : null,
+    );
     if (tokens == null) return null;
     final theme = runtime.theme;
     return [
@@ -742,19 +807,21 @@ class TextMateSyntax {
   @visibleForTesting
   Future<List<Uint32List>?> tokenizeFromStart(
     String languageId,
-    List<String> lines,
-  ) async {
+    List<String> lines, {
+    String? scopeName,
+  }) async {
     final runtime = await _ready();
     return runtime == null
         ? null
-        : _tokenizeFromStart(runtime, languageId, lines);
+        : _tokenizeFromStart(runtime, languageId, lines, scopeName: scopeName);
   }
 
   Future<List<Uint32List>?> _tokenizeFromStart(
     _Runtime runtime,
     String languageId,
-    List<String> lines,
-  ) {
+    List<String> lines, {
+    String? scopeName,
+  }) {
     final requestId = runtime._nextColorize++;
     final result = runtime.colorizing[requestId] = Completer();
     runtime.channel.send(
@@ -764,6 +831,7 @@ class TextMateSyntax {
         runtime.resources.registry.languageIdCodec.encodeLanguageId(languageId),
         runtime.resources.maxTokenizationLineLengthOf(languageId),
         lines,
+        scopeName: scopeName,
       ),
     );
     return result.future;
@@ -780,12 +848,15 @@ class TextMateSyntax {
 
 /// A change the worker has not answered yet: lines
 /// `[startLineNumber, endLineNumberExclusive)` became [newLineCount] lines
-/// at [versionId].
+/// at [versionId]. [preservedLanguageId] keeps the pre-edit language at
+/// [startLineNumber] in case `acceptEdit` clears tokens to empty/null before
+/// the worker replies.
 typedef _PendingChange = ({
   int versionId,
   int startLineNumber,
   int endLineNumberExclusive,
   int newLineCount,
+  String? preservedLanguageId,
 });
 
 /// One document highlighted by the worker; notifies when its spans change.
@@ -897,6 +968,7 @@ class TextMateDocument extends ChangeNotifier {
     final (eolCount, firstLineLength, _, _) = countEOL(
       b.substring(prefix, b.length - suffix),
     );
+    final preservedLanguageId = languageIdAt(start.lineNumber, 1);
     _snapshot = next;
     _versionId++;
     final removedLines = end.lineNumber - start.lineNumber;
@@ -926,6 +998,7 @@ class TextMateDocument extends ChangeNotifier {
       startLineNumber: start.lineNumber,
       endLineNumberExclusive: end.lineNumber + 1,
       newLineCount: eolCount + 1,
+      preservedLanguageId: preservedLanguageId,
     ));
     _runtime.channel.send(
       TextMateChange(_id, _versionId, start.lineNumber, end.lineNumber + 1, [
@@ -1031,6 +1104,50 @@ class TextMateDocument extends ChangeNotifier {
     if (index < 0 || index >= _snapshot.lineCount) return null;
     if (!_tokens.hasLineTokens(index)) return null;
     return _tokens.getTokens(languageId, index, _lineContent(index));
+  }
+
+  /// The VS Code language id at one-based [lineNumber] and [column] from the
+  /// tokenized line, or null before that line has tokens.
+  String? languageIdAt(int lineNumber, int column) {
+    if (_disposed) return null;
+    final index = lineNumber - 1;
+    if (index < 0 || index >= _snapshot.lineCount) return null;
+    if (_tokens.hasStoredTokens(index)) {
+      return _decodeTokenLanguage(index, column);
+    }
+    // An edit from column 1 or across multiple lines temporarily clears the
+    // affected lines' tokens to empty/null until the worker replies; keep the
+    // pre-edit embedded language during that pending window.
+    for (final change in _pendingChanges.toList().reversed) {
+      if (lineNumber >= change.startLineNumber &&
+          lineNumber < change.startLineNumber + change.newLineCount) {
+        if (change.preservedLanguageId case final preserved?) return preserved;
+      }
+    }
+    if (!_tokens.hasLineTokens(index)) return null;
+    return _decodeTokenLanguage(index, column);
+  }
+
+  String _decodeTokenLanguage(int index, int column) {
+    final text = _lineContent(index);
+    final tokens = _tokens.getTokens(languageId, index, text);
+    if (tokens.length < 2) return languageId;
+    final offset = (column - 1).clamp(0, text.length);
+    final tokenIndex = LineTokens.findIndexInTokensArray(tokens, offset);
+    final encoded = TokenMetadata.getLanguageId(tokens[tokenIndex * 2 + 1]);
+    if (encoded == LanguageId.nullId) return languageId;
+    return _runtime.resources.registry.languageIdCodec.decodeLanguageId(
+      encoded,
+    );
+  }
+
+  /// The comment tokens of the language at one-based [lineNumber] and
+  /// [column], or null when the line is not tokenized yet or that language has
+  /// no bundled comment configuration.
+  CommentsConfiguration? commentsAt(int lineNumber, int column) {
+    final lang = languageIdAt(lineNumber, column);
+    if (lang == null) return null;
+    return _runtime.resources.languages.cachedComments(lang);
   }
 
   Iterable<int> get _linesWithTokens sync* {

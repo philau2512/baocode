@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:bao_agent/bao_agent.dart' show SseDecoder;
 import 'package:bao_remote/client.dart';
+import 'package:bao_remote/local.dart' show runCommandOnProcessIsolate;
 
 import '../kernel/claude_code/claude_environment.dart';
 import '../remote/ssh_host.dart';
@@ -343,12 +344,11 @@ Future<void> _stop(Process process) async {
       .then((_) => true, onError: (Object _) => false);
   if (ended) return;
   if (Platform.isWindows) {
-    await Process.run('taskkill', [
-      '/pid',
-      '${process.pid}',
-      '/T',
-      '/F',
-    ]).catchError((Object _) => ProcessResult(0, 1, '', ''));
+    await runCommandOnProcessIsolate(
+      'taskkill',
+      ['/pid', '${process.pid}', '/T', '/F'],
+      timeout: const Duration(seconds: 5),
+    ).catchError((Object _) => ProcessResult(0, 1, '', ''));
   } else {
     process.kill();
   }

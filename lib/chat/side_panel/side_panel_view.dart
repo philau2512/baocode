@@ -15,8 +15,10 @@ import '../../ide/git/git_repository.dart';
 import '../../ide/git/ide_git_log_view.dart'
     show IdeGitLogView, IdeGitWorktreeChoice;
 import '../../ide/git/ide_git_commit_panel.dart';
+import '../../ide/git/ide_scm_view.dart' show IdeScmView;
 import '../../ide/git/repository_scan.dart' show ideActiveRepositories;
 import '../../ide/git/scm_host.dart';
+import '../../ide/git/scm_view_style.dart' show IdeScmViewStyle;
 import '../../ide/ide_button.dart';
 import '../../ide/ide_dialog.dart';
 import '../../ide/ide_explorer.dart';
@@ -101,12 +103,14 @@ class AgentSidePanelArea extends StatefulWidget {
     this.railTop,
     this.hidden = false,
     this.roomComing = false,
+    this.chatHidden = false,
     this.conversation,
     this.bottom = 0,
     required this.child,
   });
 
   final AgentSidePanel panel;
+  final bool chatHidden;
 
   /// How far up from the bottom it ends beside the conversations: over
   /// the row under their cards (see [Islands.belowHeight]), its card's
@@ -313,7 +317,7 @@ class _AgentSidePanelAreaState extends State<AgentSidePanelArea> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _panel,
+    listenable: Listenable.merge([_panel, _rail.layout]),
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
         final room = constraints.maxWidth;
@@ -328,12 +332,29 @@ class _AgentSidePanelAreaState extends State<AgentSidePanelArea> {
         final overlay = _overlay;
         final atLeft = _panel.atLeft;
         final beside = shown && !overlay;
-        final rail = !shown && widget.rail != null;
+        final railLayout = _rail.layout.value;
+        final railAllowed = !shown && widget.rail != null;
+        final rail = railAllowed && !railLayout.suppressed;
         final width = _shownWidth(room);
         // Each child keyed: the conversations and the panel are never
         // built anew as the rail, the scrim or the drag's cursor come and
         // go (the panel built anew mid-drag would drop the drag, and
         // leave the cursor's cover over the window).
+        if (widget.chatHidden && shown) {
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned(
+                key: const ValueKey('panel'),
+                top: 0,
+                bottom: IslandFootHosted.of(context) ? 0 : widget.bottom,
+                left: 0,
+                right: 0,
+                child: widget.builder(context),
+              ),
+            ],
+          );
+        }
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -349,7 +370,7 @@ class _AgentSidePanelAreaState extends State<AgentSidePanelArea> {
               child: ChatColumnInset(
                 right: rail && !atLeft ? AgentSidePanelArea.railInset : 0,
                 left: rail && atLeft ? AgentSidePanelArea.railInset : 0,
-                rail: rail ? _rail : null,
+                rail: railAllowed ? _rail : null,
                 child: widget.child,
               ),
             ),
@@ -358,7 +379,9 @@ class _AgentSidePanelAreaState extends State<AgentSidePanelArea> {
                 key: const ValueKey('rail'),
                 left: atLeft ? AgentSidePanelArea.railRight : null,
                 right: atLeft ? null : AgentSidePanelArea.railRight,
-                top: widget.railTop ?? AgentSidePanelArea.defaultRailTop,
+                top:
+                    (widget.railTop ?? AgentSidePanelArea.defaultRailTop) +
+                    railLayout.topInset,
                 child: ChatRailReport(rail: _rail, child: widget.rail!),
               ),
             if (shown) ...[
@@ -446,9 +469,22 @@ class _AgentSidePanelAreaState extends State<AgentSidePanelArea> {
       // on the panel), for its keys.
       Listener(
         onPointerDown: (_) {
-          if (!_focusNode.hasFocus) {
-            _focusNode.requestFocus();
-          }
+          final focusNode = _focusNode;
+          if (focusNode.hasFocus) return;
+          // Wait for a descendant's own onPointerDown requestFocus (queued
+          // in the same microtask turn by FocusManager) before falling back
+          // to the panel node, otherwise this overwrites it.
+          scheduleMicrotask(() {
+            if (mounted &&
+                _shownHere &&
+                !widget.hidden &&
+                identical(focusNode, _focusNode) &&
+                focusNode.context != null &&
+                focusNode.canRequestFocus &&
+                !focusNode.hasFocus) {
+              focusNode.requestFocus();
+            }
+          });
         },
         child: Focus(
           focusNode: _focusNode,
@@ -545,10 +581,16 @@ class AgentSidePanelView extends StatelessWidget {
     this.titleBarInset = 0,
     this.leading,
     this.windowTitleBar = true,
+    this.previewTerminal,
+    this.terminalToggle,
+    this.showListToggle = true,
   });
 
   final AgentSidePanel panel;
   final ChatSession session;
+  final Widget Function(Widget child)? previewTerminal;
+  final Widget? terminalToggle;
+  final bool showListToggle;
 
   /// Room kept at the left of its tabs: for the traffic lights, where it
   /// is at the window's top left.
@@ -681,16 +723,25 @@ class AgentSidePanelView extends StatelessWidget {
       BrowserBridge.instance,
       // Its first call kept: its usage page offered.
       UsageLedger.current,
+      ?panel.settings,
     ]),
     builder: (context, _) {
       final tabs = panel.tabsOf(session);
+      final usesVscodeStyle =
+          IdeScmViewStyle.fromSetting(
+            panel.settings?[IdeScmViewStyle.settingKey],
+          ) ==
+          IdeScmViewStyle.vscode;
       // Its pages' tabs on the window's color, along its top as the
       // conversation's title bar is; the page on a card under them.
       return IslandTabbedCard(
         tabsHeight: AppMetrics.titleBarHeight,
         color: AppColors.code,
         // The Git log its own cards.
-        card: tabs.shown != SidePanelSection.changes || _git == null,
+        card:
+            tabs.shown != SidePanelSection.changes ||
+            _git == null ||
+            usesVscodeStyle,
         tabs: _SectionBar(
           panel: panel,
           session: session,
@@ -699,6 +750,7 @@ class AgentSidePanelView extends StatelessWidget {
           inset: titleBarInset,
           leading: leading,
           windowTitleBar: windowTitleBar,
+          trailing: terminalToggle,
         ),
         body: switch (tabs.shown) {
           SidePanelSection.files => _filesPage(context, tabs),
@@ -745,6 +797,7 @@ class AgentSidePanelView extends StatelessWidget {
     return _Page(
       key: const ValueKey(('page', SidePanelSection.files)),
       panel: panel,
+      previewTerminal: previewTerminal,
       list: explorer == null
           ? _EmptySection(l10n.sidePanelNoFolder)
           : searching
@@ -811,7 +864,7 @@ class AgentSidePanelView extends StatelessWidget {
                     IdePaneAction(
                       icon: Codicons.refresh,
                       tooltip: l10n.cmdRefreshExplorer,
-                      onPressed: () => unawaited(explorer.refresh()),
+                      onPressed: explorer.refresh,
                     ),
                     IdePaneAction(
                       icon: Codicons.collapseAll,
@@ -859,16 +912,18 @@ class AgentSidePanelView extends StatelessWidget {
         tabs,
         tabs.files,
         active,
-        leading: IdeActionButton(
-          key: const ValueKey('side-panel-list-toggle'),
-          icon: panel.listShown
-              ? Codicons.layoutSidebarLeft
-              : Codicons.layoutSidebarLeftOff,
-          tooltip: panel.listShown
-              ? l10n.sidePanelHideList
-              : l10n.sidePanelShowList,
-          onPressed: panel.toggleList,
-        ),
+        leading: showListToggle
+            ? IdeActionButton(
+                key: const ValueKey('side-panel-list-toggle'),
+                icon: panel.listShown
+                    ? Codicons.layoutSidebarLeft
+                    : Codicons.layoutSidebarLeftOff,
+                tooltip: panel.listShown
+                    ? l10n.sidePanelHideList
+                    : l10n.sidePanelShowList,
+                onPressed: panel.toggleList,
+              )
+            : null,
       ),
       body: active == null
           ? _EmptySection(l10n.sidePanelSelectFile)
@@ -903,6 +958,74 @@ class AgentSidePanelView extends StatelessWidget {
       );
     }
     final host = _SidePanelScmHost(this);
+    final usesVscodeStyle =
+        IdeScmViewStyle.fromSetting(
+          panel.settings?[IdeScmViewStyle.settingKey],
+        ) ==
+        IdeScmViewStyle.vscode;
+    if (usesVscodeStyle) {
+      final l10n = context.l10n;
+      return _Page(
+        key: const ValueKey(('page', SidePanelSection.changes)),
+        panel: panel,
+        previewTerminal: previewTerminal,
+        list: IdeScmView(
+          key: ValueKey(('scm-vscode', session.root, session)),
+          host: host,
+          session: panel.scmOf(session, git),
+          sessionOf: (git) => panel.scmOf(session, git),
+          notifications: notifications,
+          showTitle: false,
+          background: ThemeSurfaceStyle.current != null
+              ? Colors.transparent
+              : AppColors.code,
+          onOpen: (path, {focusEditor = false}) async =>
+              panel.open(session, FileOpenRequest(path)),
+          onOpenChange:
+              (resource, {head = false, focusEditor = false}) async {
+                final of = _gitOf(resource.path);
+                final state = of?.state;
+                if (of == null || state == null) return;
+                if (focusEditor) {
+                  return panel.open(session, FileOpenRequest(resource.path));
+                }
+                return panel.open(
+                  session,
+                  gitChangeRequest(of, state, resource),
+                );
+              },
+          onRevealInExplorer: _revealInFiles,
+          revealInExplorerLabel: l10n.sidePanelRevealInFiles,
+          onAddToChat: session.draft.insertFiles,
+          trash: local && WindowControls.canMoveToTrash
+              ? WindowControls.moveToTrash
+              : null,
+          commitMessage: commitMessage,
+          onTreeViewChanged: (tree) => panel.changesAsTree = tree,
+        ),
+        tabs: _fileTabs(
+          context,
+          tabs,
+          tabs.diffs,
+          active,
+          leading: showListToggle
+              ? IdeActionButton(
+                  key: const ValueKey('side-panel-list-toggle'),
+                  icon: panel.listShown
+                      ? Codicons.layoutSidebarLeft
+                      : Codicons.layoutSidebarLeftOff,
+                  tooltip: panel.listShown
+                      ? l10n.sidePanelHideList
+                      : l10n.sidePanelShowList,
+                  onPressed: panel.toggleList,
+                )
+              : null,
+        ),
+        body: active == null
+            ? _EmptySection(l10n.sidePanelSelectFile)
+            : ShownWhenReady(child: _preview(context, active)),
+      );
+    }
     return KeyedSubtree(
       key: const ValueKey(('page', SidePanelSection.changes)),
       child: IdeGitLogView(
@@ -1643,10 +1766,12 @@ class _SectionBar extends StatelessWidget {
     this.inset = 0,
     this.leading,
     this.windowTitleBar = true,
+    this.trailing,
   });
   final AgentSidePanel panel;
   final ChatSession session;
   final SidePanelTabs tabs;
+  final Widget? trailing;
 
   /// See [AgentSidePanelView.windowTitleBar].
   final bool windowTitleBar;
@@ -1745,6 +1870,7 @@ class _SectionBar extends StatelessWidget {
                     SidePanelSection.terminal: running,
                   }) +
                   _actionsWidth +
+                  (trailing == null ? 0 : 24) +
                   inset +
                   (leading == null ? 0 : _leadingWidth);
           return Row(
@@ -1782,6 +1908,10 @@ class _SectionBar extends StatelessWidget {
               ],
               const SizedBox(width: _SectionTab.spacing),
               const Spacer(),
+              if (trailing case final trailing?) ...[
+                Center(child: trailing),
+                const SizedBox(width: 2),
+              ],
               // Where it, the sidebar and the conversations are.
               Center(
                 child: Builder(
@@ -1911,12 +2041,14 @@ class _Page extends StatefulWidget {
     required this.list,
     required this.tabs,
     required this.body,
+    this.previewTerminal,
   });
 
   final AgentSidePanel panel;
   final Widget list;
   final Widget? tabs;
   final Widget body;
+  final Widget Function(Widget child)? previewTerminal;
 
   /// The strip over the list's right edge, half on either side, that takes
   /// the drag.
@@ -1977,7 +2109,11 @@ class _PageState extends State<_Page> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       ?widget.tabs,
-                      Expanded(child: widget.body),
+                      Expanded(
+                        child:
+                            widget.previewTerminal?.call(widget.body) ??
+                            widget.body,
+                      ),
                     ],
                   ),
                 ),
@@ -2337,16 +2473,22 @@ class SidePanelToggle extends StatelessWidget {
     super.key,
     required this.shown,
     required this.onTap,
+    this.atLeft = false,
     this.size = 24,
   });
 
   final bool shown;
   final VoidCallback onTap;
+  final bool atLeft;
   final double size;
 
   @override
   Widget build(BuildContext context) => SidebarIconButton(
-    icon: shown ? Codicons.layoutSidebarRight : Codicons.layoutSidebarRightOff,
+    icon: atLeft
+        ? (shown ? Codicons.layoutSidebarLeft : Codicons.layoutSidebarLeftOff)
+        : (shown
+              ? Codicons.layoutSidebarRight
+              : Codicons.layoutSidebarRightOff),
     tooltip: context.l10n.cmdToggleSidePanel,
     command: ChatCommandIds.toggleSidePanel,
     size: size,

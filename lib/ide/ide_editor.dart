@@ -496,6 +496,8 @@ class IdeEditorState extends State<IdeEditor> {
       }
       controller.onPaste = () async =>
           await widget.onPaste?.call(doc, controller) ?? false;
+      controller.commentsAt = (line, column) =>
+          _textMateDocuments[doc]?.$2.commentsAt(line, column);
       unawaited(_loadLanguageConfiguration(doc, controller));
       var previousText = controller.value.text;
       controller.addListener(() {
@@ -2548,11 +2550,19 @@ class IdeEditorState extends State<IdeEditor> {
   /// widget, the rename input (upstream `editorFocus`).
   bool get hasFocus => _areaFocusNode.hasFocus;
 
-  /// The editor's context keys for keybindings ([editorContextKeys]) while
-  /// it [hasFocus] (upstream's are the focused editor's); null for other
-  /// keys, and while it has not.
+  static const _formattingContextKeys = {
+    'editorHasFormattingProvider',
+    'editorHasDocumentFormattingProvider',
+    'editorHasDocumentSelectionFormattingProvider',
+  };
+
+  /// The editor's context keys for keybindings ([editorContextKeys] and
+  /// formatting capability keys) while it [hasFocus] (upstream's are the
+  /// focused editor's); null for other keys, and while it has not.
   Object? contextKey(String key) {
-    if (!_areaFocusNode.hasFocus || !editorContextKeys.contains(key)) {
+    if (!_areaFocusNode.hasFocus ||
+        (!editorContextKeys.contains(key) &&
+            !_formattingContextKeys.contains(key))) {
       return null;
     }
     return _keyContext(key);
@@ -2584,7 +2594,11 @@ class IdeEditorState extends State<IdeEditor> {
       'editorHasMultipleSelections' => controller?.hasMultipleSelections,
       'editorReadonly' => widget.active.readOnly,
       'editorTabMovesFocus' => false,
-      'editorHasFormattingProvider' => session?.canFormat(),
+      'editorHasFormattingProvider' ||
+      'editorHasDocumentFormattingProvider' => session?.canFormat(),
+      'editorHasDocumentSelectionFormattingProvider' => session?.canFormat(
+        selection: true,
+      ),
       'editorHasCompletionItemProvider' => session?.supports(
         LanguageRequest.completion,
       ),

@@ -33,6 +33,8 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+
+import '../explorer_line_count.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -738,9 +740,15 @@ class IdeScmViewState extends State<IdeScmView>
     return null;
   }
 
+  late IdeExplorerLineCount _lineCount;
+
   @override
   void initState() {
     super.initState();
+    _lineCount = IdeExplorerLineCount(files: widget.host.files)
+      ..addListener(_rebuild);
+    _applyLineCountSettings();
+    _session.settings?.addListener(_applyLineCountSettings);
     _message = _session.message.text;
     _session.message.addListener(_messageChanged);
     _listFocus.addListener(_rebuild);
@@ -752,7 +760,18 @@ class IdeScmViewState extends State<IdeScmView>
   @override
   void didUpdateWidget(IdeScmView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.host.files, widget.host.files)) {
+      _lineCount
+        ..removeListener(_rebuild)
+        ..dispose();
+      _lineCount = IdeExplorerLineCount(files: widget.host.files)
+        ..addListener(_rebuild);
+      _applyLineCountSettings();
+    }
     if (oldWidget.session != widget.session) {
+      oldWidget.session.settings?.removeListener(_applyLineCountSettings);
+      widget.session.settings?.addListener(_applyLineCountSettings);
+      _applyLineCountSettings();
       oldWidget.session.message.removeListener(_messageChanged);
       widget.session.message.addListener(_messageChanged);
       _message = _session.message.text;
@@ -767,8 +786,18 @@ class IdeScmViewState extends State<IdeScmView>
     }
   }
 
+  void _applyLineCountSettings() {
+    final settings = _session.settings;
+    if (settings == null) return;
+    _lineCount.applyFromSettings((key) => settings[key]);
+  }
+
   @override
   void dispose() {
+    _session.settings?.removeListener(_applyLineCountSettings);
+    _lineCount
+      ..removeListener(_rebuild)
+      ..dispose();
     _session.message.removeListener(_messageChanged);
     _session
       ..listSelected = _selected
@@ -904,7 +933,7 @@ class IdeScmViewState extends State<IdeScmView>
               IdePaneAction(
                 icon: Codicons.refresh,
                 tooltip: l10n.commonRefresh,
-                onPressed: () => unawaited(_refreshRepositories()),
+                onPressed: _refreshRepositories,
               ),
               IdeMenuButton(
                 icon: Codicons.ellipsis,
@@ -936,7 +965,7 @@ class IdeScmViewState extends State<IdeScmView>
                 IdePaneAction(
                   icon: Codicons.refresh,
                   tooltip: l10n.commonRefresh,
-                  onPressed: () => unawaited(git.refresh()),
+                  onPressed: git.refresh,
                 ),
               ],
               body: _graphList(git),
@@ -2755,6 +2784,9 @@ class IdeScmViewState extends State<IdeScmView>
     void open({bool focus = false}) =>
         unawaited(widget.onOpenChange(resource, focusEditor: focus));
 
+    final lineCount = resource.status.fileGone
+        ? null
+        : _lineCount.decorationFor(resource.path)?.letter;
     final row = IdeListRow(
       key: ValueKey(key),
       selected: _isSelected(key),
@@ -2790,6 +2822,7 @@ class IdeScmViewState extends State<IdeScmView>
                 strikeThrough: resource.status.strikeThrough,
                 letter: resource.status.letter,
                 letterColor: resource.status.color,
+                badge: lineCount,
                 actions: [
                   if (hovered ||
                       ((_selected == key || _isSelected(key)) &&
@@ -3380,14 +3413,21 @@ class IdeGitGraph extends StatelessWidget {
           // What is behind the circles: the row's list color over the side
           // bar (media/scm.css).
           final colors = themeColors;
+          final style = ThemeSurfaceStyle.current;
           final background = Color.alphaBlend(
-            selected
-                ? colors[controller.focusNode.hasFocus
-                      ? 'list.activeSelectionBackground'
-                      : 'list.inactiveSelectionBackground']
-                : hovered
-                ? colors['list.hoverBackground']
-                : Colors.transparent,
+            style != null
+                ? (selected
+                      ? style.selectedFillStart
+                      : hovered
+                      ? style.hoverFillStart
+                      : Colors.transparent)
+                : (selected
+                      ? colors[controller.focusNode.hasFocus
+                            ? 'list.activeSelectionBackground'
+                            : 'list.inactiveSelectionBackground']
+                      : hovered
+                      ? colors['list.hoverBackground']
+                      : Colors.transparent),
             this.background ??
                 IslandSurface.colorOf(context) ??
                 AppColors.background,
@@ -3535,7 +3575,7 @@ class _InlineAction extends StatelessWidget {
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onPressed;
+  final FutureOr<void> Function() onPressed;
 
   @override
   Widget build(BuildContext context) => IdeActionButton(
