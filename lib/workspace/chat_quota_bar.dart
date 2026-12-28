@@ -452,20 +452,22 @@ class _ChatQuotaBarState extends State<ChatQuotaBar>
     final sessionOptions =
         widget.session.models?.options ?? const <KernelOption>[];
     return LayoutBuilder(
-      builder: (context, constraints) => Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: 4,
-        children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: math.min(240, constraints.maxWidth),
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        final branchMax = maxWidth.isFinite
+            ? math.max(0.0, math.min(240.0, maxWidth * 0.5))
+            : 240.0;
+        final gap = !maxWidth.isFinite || maxWidth > 2 ? 2.0 : 0.0;
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: branchMax),
+              child: widget.branch,
             ),
-            child: widget.branch,
-          ),
-          Padding(
-            padding: const EdgeInsets.only(left: 2),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth - 2),
+            if (gap > 0) SizedBox(width: gap),
+            Flexible(
               child: _QuotaPill(
                 provider: provider,
                 plugin: plugin,
@@ -478,9 +480,9 @@ class _ChatQuotaBarState extends State<ChatQuotaBar>
                 onRefresh: () => _refreshManual(provider, plugin),
               ),
             ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
@@ -635,11 +637,7 @@ class _QuotaPillState extends State<_QuotaPill> {
           final codexUsage = acctQuota == null
               ? null
               : pluginQuotaToCodexUsage(acctQuota, locale: locale, now: now);
-          final shortLabel = current.label.characters.length > 16
-              ? '${current.label.characters.take(15)}…'
-              : current.label;
           label = [
-            if (accountsSnap.accounts.length > 1) shortLabel,
             if (codexUsage == null || windows.isEmpty)
               l10n.modelsAccountQuotaUnknown
             else

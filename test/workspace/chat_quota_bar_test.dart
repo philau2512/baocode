@@ -615,6 +615,109 @@ void main() {
     expect(spinner().turns.value, 0);
     await _unmount(tester);
   });
+
+  testWidgets('narrow footer keeps quota pill on the same row as branch', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.bottomLeft,
+            child: SizedBox(
+              width: 360,
+              height: 28,
+              child: ChatQuotaBar(
+                session: session,
+                providers: providers,
+                codex: codex,
+                branch: const Text(
+                  'enhance-21122026-01',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final barRect = tester.getRect(find.byType(ChatQuotaBar));
+    final branchRect = tester.getRect(find.text('enhance-21122026-01'));
+    final iconRect = tester.getRect(find.byIcon(Codicons.dashboard));
+    final pillRect = tester.getRect(find.textContaining('5h 80% left'));
+    expect(iconRect.left, greaterThanOrEqualTo(branchRect.right));
+    expect(pillRect.top, greaterThanOrEqualTo(barRect.top));
+    expect(pillRect.bottom, lessThanOrEqualTo(barRect.bottom));
+    expect(
+      (branchRect.center.dy - iconRect.center.dy).abs(),
+      lessThanOrEqualTo(2),
+    );
+    expect(tester.takeException(), isNull);
+    await _unmount(tester);
+  });
+
+  testWidgets('plugin multi-account pill omits duplicate account label', (
+    tester,
+  ) async {
+    final pluginSession = _Session(
+      pluginModelRef('antigravity', 'gemini-4-helium-high'),
+    );
+    final now = DateTime.now();
+    final snap = PluginAccountsSnapshot(
+      activeAccountId: 'a1',
+      balanceStrategy: 'fill-first',
+      accounts: [
+        PluginAccountInfo(
+          id: 'a1',
+          label: 'pv***99@gmail.com',
+          enabled: true,
+          active: true,
+          status: PluginAccountStatus.ready,
+          quotaUpdatedAt: now.millisecondsSinceEpoch,
+          quotaGroups: [
+            PluginQuotaGroup(
+              name: LocalizedText.plain('Gemini'),
+              buckets: [
+                PluginQuotaBucket(
+                  id: '5h',
+                  name: LocalizedText.plain('5h'),
+                  window: '5h',
+                  remainingFraction: 0.96,
+                  resetTime: now.add(const Duration(hours: 4)).toIso8601String(),
+                ),
+              ],
+            ),
+          ],
+        ),
+        const PluginAccountInfo(
+          id: 'a2',
+          label: 'other@gmail.com',
+          enabled: true,
+          status: PluginAccountStatus.ready,
+        ),
+      ],
+    );
+    final plugins = _FakePluginBarManager(
+      records: [_quotaPluginRecord('antigravity', 'Antigravity')],
+      accountsByPlugin: {'antigravity': snap},
+    );
+    await _pump(
+      tester,
+      session: pluginSession,
+      providers: providers,
+      codex: codex,
+      plugins: plugins,
+    );
+    expect(find.textContaining('pv***99'), findsNothing);
+    expect(find.text('5h Gemini 96% left · 2/2 available'), findsOneWidget);
+    await _unmount(tester);
+  });
 }
 
 InstalledPluginRecord _quotaPluginRecord(String id, String label) =>
@@ -641,11 +744,13 @@ class _FakePluginBarManager extends KernelPluginManager {
     required this.records,
     this.cachedModels = const {},
     this.nextQuota,
+    this.accountsByPlugin = const {},
   });
 
   final List<InstalledPluginRecord> records;
   final Map<String, List<KernelOption>> cachedModels;
   final PluginQuotaSnapshot? nextQuota;
+  final Map<String, PluginAccountsSnapshot> accountsByPlugin;
   final Map<String, PluginQuotaSnapshot?> _quotas = {};
   final _quotaNotifier = ChangeNotifier();
   final List<({String id, bool force, String? host})> refreshCalls = [];
@@ -658,6 +763,10 @@ class _FakePluginBarManager extends KernelPluginManager {
   @override
   PluginQuotaSnapshot? quotaOf(String id, {String? host}) =>
       _quotas[_key(id, host)];
+
+  @override
+  PluginAccountsSnapshot? accountsOf(String id, {String? host}) =>
+      accountsByPlugin[id];
 
   @override
   List<KernelOption> cachedModelsOf(String pluginId, {String? host}) =>
